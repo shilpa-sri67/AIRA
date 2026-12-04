@@ -17,18 +17,24 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from aira_memory import PersonalMemoryEngine
+from document_qa import DocumentSearchError, DocumentSearchManager
+from google_workspace import GoogleWorkspaceManager
 from aira_tools import (
+    AlarmManager,
     CalendarManager,
     CommunicationManager,
     DeviceSystemManager,
     JsonStore,
     NotesRemindersManager,
+    TodoListManager,
+    TodoStoreError,
     WebInformationEngine,
     call_local_llm_short,
     extract_keywords,
     normalize_typos,
     parse_natural_datetime,
 )
+from spotify_playback import SpotifyPlaybackError, SpotifyPlaybackManager
 
 
 FILLER_OPENERS = [
@@ -84,10 +90,19 @@ class AiraOrchestrator:
         self.memory = memory
         self.legacy_engine = legacy_engine  # Reuse weather, screenshot, timer, news, security, process, network
         self.web = WebInformationEngine()
-        self.comms = CommunicationManager(base_dir)
+        self.google = GoogleWorkspaceManager(base_dir)
+        self.comms = CommunicationManager(base_dir, self.google)
         self.notes_rem = NotesRemindersManager(base_dir)
-        self.calendar = CalendarManager(base_dir)
+        self.todos = TodoListManager(base_dir)
+        self.spotify = SpotifyPlaybackManager(base_dir)
+        self.calendar = CalendarManager(base_dir, self.google)
+        self.alarms = AlarmManager(base_dir)
         self.device = DeviceSystemManager(base_dir)
+        self.document_search = DocumentSearchManager(
+            base_dir,
+            self.device.allowed_file_folders,
+            call_local_llm_short,
+        )
         self.proactive_state_store = JsonStore(os.path.join(base_dir, "aira_proactive_state.json"), dict)
 
         self.pending_action: Optional[Dict[str, Any]] = None
@@ -104,7 +119,7 @@ class AiraOrchestrator:
         p_clean = normalize_typos(p_clean)
         p_lower = p_clean.lower()
 
-        # 0. Handle Pending Confirmation / Clarification State First
+        # Confirmation and active drafts take precedence over new commands.
         with self.lock:
             pending = self.pending_action
 
@@ -113,7 +128,6 @@ class AiraOrchestrator:
             if resolved is not None:
                 return resolved
 
-        # 1. Handle Active Email Draft Confirmation or Revision (same draft!)
         if self.comms.active_draft:
             conf_res = self.comms.handle_draft_confirmation(p_clean)
             if conf_res:
@@ -121,6 +135,90 @@ class AiraOrchestrator:
             rev_res = self.comms.revise_active_draft(p_clean, user_name)
             if rev_res:
                 return rev_res
+
+        # Local to-do list commands
+        todo_add = re.match(
+            r'^(?:please\s+)?(?:add|put|create)\s+(.+?)\s+(?:to|onto|in)\s+(?:my\s+)?(?:to[- ]?do(?:\s+list)?|task\s+list)$',
+            p_clean,
+            re.IGNORECASE,
+        )
+        if not todo_add:
+            todo_add = re.match(
+                r'^(?:please\s+)?(?:add|put|create)\s+(?:a\s+)?(?:to[- ]?do|task)(?:\s+item)?(?:\s+(?:called|named))?\s+(.+)$',
+                p_clean,
+                re.IGNORECASE,
+            )
+        if todo_add:
+            try:
+                todo = self.todos.add_todo(todo_add.group(1).strip(" .!?"))
+                feedback = f"Added to your to-do list: {todo['title']}."
+                return {"is_task": True, "task_type": "todo", "details": {"action": "added", "todo": todo}, "feedback": feedback}
+            except (TodoStoreError, ValueError) as exc:
+                return {"is_task": True, "task_type": "todo", "details": {"success": False}, "feedback": str(exc)}
+
+        if re.search(r"\b(?:show|list|view)\b.*\b(?:to[- ]?dos?|tasks?)\b|\bwhat(?:'s| is)\s+(?:on\s+)?my\s+to[- ]?do(?:s|\s+list)?\b|\bmy\s+to[- ]?do\s+list\b", p_lower):
+            try:
+                todos = self.todos.list_todos()
+                open_items = [todo for todo in todos if not todo.get("completed")]
+                if not open_items:
+                    feedback = "Your to-do list is empty."
+                else:
+                    feedback = "Your to-do list: " + "; ".join(todo.get("title", "") for todo in open_items[:10]) + "."
+                    if len(open_items) > 10:
+                        feedback += f" And {len(open_items) - 10} more."
+                return {"is_task": True, "task_type": "todo", "details": {"action": "listed", "todos": todos}, "feedback": feedback}
+            except TodoStoreError as exc:
+                return {"is_task": True, "task_type": "todo", "details": {"success": False}, "feedback": str(exc)}
+
+        todo_complete = re.match(
+            r'^(?:please\s+)?(?:complete|finish|check off|mark(?:\s+as)?)\s+(?:the\s+)?(?:to[- ]?do|task)?\s*(.+?)(?:\s+(?:as\s+)?done)?[.!?]*$',
+            p_clean,
+            re.IGNORECASE,
+        )
+        todo_delete = re.match(
+            r'^(?:please\s+)?(?:delete|remove)\s+(?:the\s+)?(?:to[- ]?do|task)\s+(.+?)[.!?]*$',
+            p_clean,
+            re.IGNORECASE,
+        )
+        todo_action = "deleted" if todo_delete else ("completed" if todo_complete else "")
+        todo_target = (todo_delete or todo_complete)
+        if todo_action and todo_target:
+            try:
+                todos = self.todos.list_todos()
+                requested = todo_target.group(1).strip(" .!?\"'").lower()
+                matches = [todo for todo in todos if todo.get("title", "").lower() == requested]
+                if not matches:
+                    matches = [todo for todo in todos if requested and requested in todo.get("title", "").lower()]
+                if len(matches) != 1:
+                    feedback = "I couldn't find that to-do item." if not matches else "More than one to-do matches. Please give me the full task name."
+                    return {"is_task": True, "task_type": "todo", "details": {"action": todo_action, "success": False}, "feedback": feedback}
+                if todo_delete:
+                    self.todos.delete_todo(matches[0]["id"])
+                    detail = {"action": "deleted", "todo": matches[0]}
+                    feedback = f"Removed from your to-do list: {matches[0]['title']}."
+                else:
+                    todo = self.todos.set_completed(matches[0]["id"], True)
+                    detail = {"action": "completed", "todo": todo}
+                    feedback = f"Completed: {matches[0]['title']}."
+                return {"is_task": True, "task_type": "todo", "details": detail, "feedback": feedback}
+            except (TodoStoreError, ValueError) as exc:
+                return {"is_task": True, "task_type": "todo", "details": {"success": False}, "feedback": str(exc)}
+
+        spotify_play = re.match(
+            r'^(?:please\s+)?(?:play|listen to)\s+(.+?)(?:\s+on\s+spotify)?[.!?]*$',
+            p_clean,
+            re.IGNORECASE,
+        )
+        if spotify_play and re.search(r'\bspotify\b', p_lower):
+            query = re.sub(r'\s+on\s+spotify[.!?]*$', '', spotify_play.group(1), flags=re.IGNORECASE).strip()
+            if query.lower() in {"music", "some music", "a song", "song", "something"}:
+                feedback = "Tell me a song or artist to play on Spotify."
+                return {"is_task": True, "task_type": "spotify_playback", "details": {"success": False}, "feedback": feedback}
+            try:
+                result = self.spotify.play_track(query)
+                return {"is_task": True, "task_type": "spotify_playback", "details": result, "feedback": result["feedback"]}
+            except (SpotifyPlaybackError, ValueError) as exc:
+                return {"is_task": True, "task_type": "spotify_playback", "details": {"success": False}, "feedback": str(exc)}
 
         # 2. Personal Context: Corrections, Selective Forget, Inspection, Deep Recall
         corr_msg = self.memory.correct_fact(p_clean)
@@ -146,27 +244,164 @@ class AiraOrchestrator:
             speech, details = self.memory.build_profile_report()
             return {"is_task": True, "task_type": "memory_recall", "details": details, "feedback": speech}
 
-        # 3. Mid-sentence Note Capture (does not break flow)
-        note_m = re.search(
-            r'(?:(?:^|\b(?:oh|btw|by the way|also|quick)[,\s]+)(?:take a note|create a note|save a note|add a note|note to self|note)\s*(?:that|:)?\s+|(?:take a note|save a note|note that)\s+)(.+)',
+        # 3. Notes, Daily Journal & Markdown Search (Documents\JARVIS Notes)
+        # 3a. Open JARVIS Notes folder explicitly
+        if re.search(r'\b(?:open|launch|show)\s+(?:the\s+|my\s+)?(?:jarvis\s+notes(?:\s+folder)?|notes\s+folder)\b', p_lower):
+            res = self.device.open_target("jarvis notes")
+            return {"is_task": True, "task_type": res.get("type", "open_app"), "details": res, "feedback": res["feedback"]}
+
+        # 3b. Search Notes / Journal
+        if re.search(r'^\s*(?:search|find|look\s+up)\s+(?:in\s+)?(?:my\s+|jarvis\s+)?(?:notes?|journal)\s*$', p_lower):
+            kind_filter = "journal" if "journal" in p_lower and "note" not in p_lower else None
+            with self.lock:
+                self.pending_action = {"type": "search_notes_query", "kind": kind_filter}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What should I search your notes for?"}
+
+        search_notes_m = re.search(
+            r'^(?:(?:please\s+|can you\s+)?(?:search|find|look\s+up)\s+(?:in\s+)?(?:my\s+|jarvis\s+)?(?:notes?|journal)(?:\s+(?:for|about|on|matching))?|'
+            r'(?:show|read|get|list)\s+(?:my\s+|jarvis\s+)?(?:notes?|journal(?:\s+entries)?)\s+(?:about|on|matching|for)|'
+            r'(?:notes?|journal(?:\s+entries)?)\s+(?:about|on|matching))\s+(.+)',
             p_clean, re.IGNORECASE
         )
-        if note_m and not any(k in p_lower for k in ["read", "show", "today's notes", "clear", "delete", "open notepad"]):
-            content = re.sub(r'^(?:to|that)\s+', '', note_m.group(1).strip(), flags=re.IGNORECASE).strip(" .")
-            if content:
-                note_entry = self.notes_rem.capture_note(content)
+        if search_notes_m:
+            q_str = search_notes_m.group(1).strip(" .?!\"'")
+            kind_filter = "journal" if ("journal" in p_lower and "note" not in p_lower) else None
+            sres = self.notes_rem.search_notes(q_str, kind=kind_filter)
+            return {"is_task": True, "task_type": "search_notes", "details": sres, "feedback": sres["feedback"]}
+
+        file_search_m = re.match(
+            r'^\s*(?:please\s+)?(?:search|find|locate)\s+(?:in|on)\s+(?:the\s+)?(?:file\s+)?explorer(?:\s+(?:for|about))?\s*(.*?)\s*[.!?]*$',
+            p_clean,
+            re.IGNORECASE,
+        )
+        if not file_search_m:
+            file_search_m = re.match(
+                r'^\s*(?:please\s+)?(?:search|find|locate)\s+(?:for\s+)?(?:(?:the|my|a)\s+)?(?:files?|documents?|docs?|pdfs?|spreadsheets?|scripts?)\s+(.+?)\s*[.!?]*$',
+                p_clean,
+                re.IGNORECASE,
+            )
+        if not file_search_m:
+            file_search_m = re.match(
+                r'^\s*(?:please\s+)?(?:search|find|locate)\s+(?:for\s+)?(.+?)\s+(?:in|on)\s+(?:the\s+)?(?:file\s+)?explorer\s*[.!?]*$',
+                p_clean,
+                re.IGNORECASE,
+            )
+        if file_search_m:
+            file_query = file_search_m.group(1).strip(" .?!\"'")
+            file_query = re.sub(r'^(?:for|about|named|called)\s+', '', file_query, flags=re.IGNORECASE)
+            file_query = re.sub(r'^(?:(?:the|my|a)\s+)?file\s+(?:named\s+|called\s+)?', '', file_query, flags=re.IGNORECASE)
+            file_query = re.sub(
+                r'\s+(?:in|on)\s+(?:the\s+)?(?:file\s+)?explorer$',
+                '',
+                file_query,
+                flags=re.IGNORECASE,
+            ).strip()
+            if not file_query:
+                with self.lock:
+                    self.pending_action = {"type": "search_files_query"}
                 return {
                     "is_task": True,
-                    "task_type": "note",
-                    "details": note_entry,
-                    "feedback": f"Noted: '{content}'."
+                    "task_type": "clarify",
+                    "details": {"type": "clarify"},
+                    "feedback": "What file should I search for in your allowed folders?",
+                }
+            file_results = self.device.find_files(file_query)
+            return {"is_task": True, "task_type": "file_search", "details": file_results, "feedback": file_results["feedback"]}
+
+        # 3c. Read Journal
+        if any(k in p_lower for k in [
+            "read my journal", "read journal", "show my journal", "show journal",
+            "today's journal", "todays journal", "check my journal",
+            "what's in my journal", "whats in my journal", "journal entries", "list journal"
+        ]):
+            d_filter = datetime.now().strftime("%Y-%m-%d") if "today" in p_lower else None
+            latest, journals, msg = self.notes_rem.read_journal(date_str=d_filter)
+            return {
+                "is_task": True,
+                "task_type": "read_journal",
+                "details": {
+                    "type": "read_journal",
+                    "journal": latest,
+                    "journals": [{k: v for k, v in j.items() if k != "raw_markdown"} for j in journals],
+                    "notes_dir": self.notes_rem.notes_dir
+                },
+                "feedback": msg
+            }
+
+        # 3d. Bare Journal Trigger (two-turn capture)
+        if re.search(r'^\s*(?:new\s+|add\s+to\s+(?:my\s+)?|write\s+in\s+(?:my\s+)?|log\s+in\s+(?:my\s+)?|daily\s+)?journal(?:\s+entry)?\s*[:\-]?\s*$', p_lower):
+            with self.lock:
+                self.pending_action = {"type": "capture_journal_content"}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What would you like to add to today's journal?"}
+
+        # 3e. Journal Entry Capture
+        journal_m = re.search(
+            r'(?:(?:^|\b(?:oh|btw|also|quick)[,\s]+)(?:add\s+to\s+(?:my\s+)?journal|write\s+in\s+(?:my\s+)?journal|log\s+in\s+(?:my\s+)?journal|add\s+(?:a\s+)?journal\s+entry|journal\s+entry|daily\s+journal|dear\s+diary|diary\s+entry|journal)\s*(?:that|:|-)?\s+)(.+)',
+            p_clean, re.IGNORECASE
+        )
+        if journal_m and not any(k in p_lower[:journal_m.start(1)] for k in ["read", "show", "search", "find", "clear", "delete", "open"]):
+            j_content = re.sub(r'^(?:to|that)\s+', '', journal_m.group(1).strip(), flags=re.IGNORECASE).strip(" .")
+            if j_content:
+                with self.lock:
+                    self.pending_action = {"type": "confirm_capture_journal", "content": j_content}
+                return {
+                    "is_task": True,
+                    "task_type": "clarify",
+                    "details": {
+                        "type": "clarify",
+                        "confirm_kind": "journal_save",
+                        "message": f"Add this journal entry: {j_content[:100]}?",
+                    },
+                    "feedback": "Add this to today's journal? Reply yes to save or no to cancel.",
+                }
+
+        # 3f. Bare Note Trigger (two-turn capture)
+        if re.search(r'^\s*(?:take\s+a\s+note|make\s+a\s+note|create\s+a\s+note|save\s+a\s+note|add\s+a\s+note|new\s+note|quick\s+note|jot\s+down|write\s+a\s+note)\s*[:\-]?\s*$', p_lower):
+            with self.lock:
+                self.pending_action = {"type": "capture_note_content"}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What should the note say?"}
+
+        # 3g. Mid-sentence Note Capture (does not break flow)
+        note_m = re.search(
+            r'(?:(?:^|\b(?:oh|btw|by the way|also|quick)[,\s]+)(?:take a note|make a note|create a note|save a note|add a note|write a note|jot down|quick note|note to self|note)\s*(?:that|:)?\s+|(?:take a note|make a note|save a note|jot down|note that)\s+)(.+)',
+            p_clean, re.IGNORECASE
+        )
+        if note_m and not any(k in p_lower[:note_m.start(1)] for k in ["read", "show", "today's notes", "clear", "delete", "open notepad", "search", "find"]):
+            raw_body = re.sub(r'^(?:to|that)\s+', '', note_m.group(1).strip(), flags=re.IGNORECASE).strip(" .")
+            note_title = None
+            title_m = re.match(r'^(?:titled|title|called|about)\s+([^:]{2,60}):\s*(.+)$', raw_body, re.IGNORECASE | re.DOTALL)
+            if title_m:
+                note_title = title_m.group(1).strip()
+                raw_body = title_m.group(2).strip()
+            if raw_body:
+                with self.lock:
+                    self.pending_action = {
+                        "type": "confirm_capture_note",
+                        "content": raw_body,
+                        "title": note_title,
+                    }
+                return {
+                    "is_task": True,
+                    "task_type": "clarify",
+                    "details": {
+                        "type": "clarify",
+                        "confirm_kind": "note_save",
+                        "title": note_title or self.notes_rem._derive_title(raw_body),
+                        "message": f"Save note '{note_title or self.notes_rem._derive_title(raw_body)}'?",
+                    },
+                    "feedback": f"Save note '{note_title or self.notes_rem._derive_title(raw_body)}'? Reply yes to save or no to cancel.",
                 }
 
         # 4. Read Notes (All or Today's) & Clear Notes (with confirmation!)
-        if any(k in p_lower for k in ["today's notes", "todays notes", "notes from today", "notes today", "read my notes", "what are my notes", "show my notes", "check my notes"]):
+        if any(k in p_lower for k in ["today's notes", "todays notes", "notes from today", "notes today", "read my notes", "what are my notes", "show my notes", "check my notes", "list my notes", "recent notes", "open my notes"]):
             today_only = "today" in p_lower
             notes, msg = self.notes_rem.read_notes(today_only=today_only)
-            return {"is_task": True, "task_type": "read_notes", "details": {"type": "read_notes", "notes": notes, "today_only": today_only}, "feedback": msg}
+            return {
+                "is_task": True,
+                "task_type": "read_notes",
+                "details": {"type": "read_notes", "notes": notes, "today_only": today_only, "notes_dir": self.notes_rem.notes_dir},
+                "feedback": msg
+            }
 
         if any(k in p_lower for k in ["clear notes", "clear my notes", "delete my notes", "delete all notes", "erase notes"]):
             notes, _ = self.notes_rem.read_notes()
@@ -177,16 +412,87 @@ class AiraOrchestrator:
             return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": f"Delete {len(notes)} note{'s' if len(notes) != 1 else ''}?"}
 
         # 5. Scheduled Reminders
-        if re.search(r'\bremind me\b', p_lower):
-            rem_res = self.notes_rem.schedule_reminder(p_clean)
+        if re.search(r'^\s*(?:open|launch)\s+(?:the\s+)?(?:reminders?\s+app|to\s*do|microsoft\s+to\s*do)\s*$', p_lower):
+            res = self.device.open_target("microsoft to do")
+            return {"is_task": True, "task_type": res.get("type", "open_app"), "details": res, "feedback": res["feedback"]}
+
+        if re.search(r'^\s*(?:set\s+(?:a\s+)?reminder|create\s+(?:a\s+)?reminder|add\s+(?:a\s+)?reminder|new\s+reminder|remind\s+me)\s*$', p_lower):
+            with self.lock:
+                self.pending_action = {"type": "capture_reminder_full"}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What should I remind you about, and when?"}
+
+        if re.search(r'\b(?:remind me|set\s+(?:a\s+)?reminder|create\s+(?:a\s+)?reminder|add\s+(?:a\s+)?reminder)\b', p_lower):
+            norm_rem = re.sub(r'^(?:please\s+)?(?:set|create|add)\s+(?:a\s+)?reminder\s*(?:to|for|about|:)?\s*', 'remind me ', p_clean, flags=re.IGNORECASE)
+            rem_res = self.notes_rem.schedule_reminder(norm_rem)
             if rem_res.get("task_type") == "clarify":
                 with self.lock:
                     self.pending_action = rem_res["details"]
             return rem_res
 
-        if any(k in p_lower for k in ["my reminders", "pending reminders", "what reminders", "show reminders", "check reminders"]):
+        m_rem_done = re.search(r'\b(?:complete|finish|mark\s+done|dismiss|check\s+off)\s+(?:the\s+|my\s+)?reminder\s*(.+)?', p_lower)
+        if m_rem_done:
+            q_rem = (m_rem_done.group(1) or "").strip(" .?!")
+            res = self.notes_rem.complete_reminder(q_rem)
+            return {"is_task": True, "task_type": "reminder_action", "details": {"type": "reminder_action", **res}, "feedback": res["feedback"]}
+
+        if any(k in p_lower for k in ["clear reminders", "clear my reminders", "delete all reminders"]):
+            rems, _ = self.notes_rem.list_reminders()
+            if not rems:
+                return {"is_task": True, "task_type": "reminder_action", "details": {"type": "reminder_action"}, "feedback": "No pending reminders to clear."}
+            with self.lock:
+                self.pending_action = {"type": "confirm_clear_reminders", "count": len(rems)}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": f"Clear {len(rems)} reminder{'s' if len(rems) != 1 else ''}?"}
+
+        if any(k in p_lower for k in ["my reminders", "pending reminders", "what reminders", "show reminders", "check reminders", "list reminders"]):
             rems, msg = self.notes_rem.list_reminders()
             return {"is_task": True, "task_type": "reminders_list", "details": {"type": "reminders_list", "reminders": rems}, "feedback": msg}
+
+        # 5b. Alarms & Local Windows Clock
+        if re.search(r'^\s*(?:open|launch)\s+(?:the\s+)?(?:windows\s+)?(?:clock|alarms?(?:\s+app)?|timers?\s+app)\s*$', p_lower):
+            res = self.device.open_target("clock")
+            return {"is_task": True, "task_type": res.get("type", "open_app"), "details": res, "feedback": res["feedback"]}
+
+        if any(k in p_lower for k in ["clear alarms", "clear my alarms", "delete all alarms"]):
+            alarms, _ = self.alarms.list_alarms()
+            if not alarms:
+                return {"is_task": True, "task_type": "alarm_action", "details": {"type": "alarm_action"}, "feedback": "No alarms to clear."}
+            with self.lock:
+                self.pending_action = {"type": "confirm_clear_alarms", "count": len(alarms)}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": f"Delete {len(alarms)} alarm{'s' if len(alarms) != 1 else ''}?"}
+
+        m_alm_del = re.search(r'\b(?:delete|cancel|remove|turn\s+off|disable)\s+(?:the\s+|my\s+)?alarm\s*(.*)$', p_lower)
+        if m_alm_del:
+            q_alm = m_alm_del.group(1).strip(" .?!")
+            alarms, _ = self.alarms.list_alarms()
+            if not q_alm and len(alarms) == 1:
+                q_alm = alarms[0]["id"]
+            res = self.alarms.delete_alarm(q_alm) if "turn off" not in p_lower and "disable" not in p_lower else (
+                self.alarms.toggle_alarm(alarms[0]["id"], enabled=False) if alarms else {"status": "error", "feedback": "No alarms set."}
+            )
+            return {"is_task": True, "task_type": "alarm_action", "details": {"type": "alarm_action", **res}, "feedback": res["feedback"]}
+
+        if re.search(r'^\s*(?:snooze(?:\s+alarm)?)\s*$', p_lower):
+            alarms, _ = self.alarms.list_alarms()
+            if alarms:
+                res = self.alarms.snooze_alarm(alarms[0]["id"], 10)
+                return {"is_task": True, "task_type": "alarm_action", "details": {"type": "alarm_action", **res}, "feedback": res["feedback"]}
+            return {"is_task": True, "task_type": "alarm_action", "details": {"type": "alarm_action"}, "feedback": "No alarm to snooze."}
+
+        if any(k in p_lower for k in ["my alarms", "list alarms", "show alarms", "what alarms", "check alarms", "active alarms"]):
+            alarms, msg = self.alarms.list_alarms()
+            return {"is_task": True, "task_type": "alarms_list", "details": {"type": "alarms_list", "alarms": alarms}, "feedback": msg}
+
+        if re.search(r'^\s*(?:set\s+(?:an\s+)?alarm|create\s+(?:an\s+)?alarm|add\s+(?:an\s+)?alarm|new\s+alarm|wake\s+me\s+up)\s*$', p_lower):
+            with self.lock:
+                self.pending_action = {"type": "alarm_time", "raw_prompt": ""}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What time should I set the alarm for?"}
+
+        if re.search(r'\b(?:set\s+(?:an\s+)?alarm|create\s+(?:an\s+)?alarm|add\s+(?:an\s+)?alarm|wake\s+me\s+up)\b', p_lower) or re.search(r'^alarm\s+(?:for|at)\s+', p_lower):
+            alm_res = self.alarms.set_alarm(p_clean)
+            if alm_res.get("task_type") == "clarify":
+                with self.lock:
+                    self.pending_action = alm_res["details"]
+            return alm_res
 
         # 6. Multi-Step Work: "Get me ready for the three o'clock" / "Prep for next meeting"
         if re.search(r'\b(get me ready for|prep(?:are)?(?: me)? for)\b', p_lower):
@@ -197,13 +503,24 @@ class AiraOrchestrator:
             return self.build_morning_brief(mark_sent=True)
 
         # 8. Scheduling / Calendar
+        if re.search(r'^\s*(?:open|launch)\s+(?:the\s+|my\s+)?(?:windows\s+|outlook\s+)?calendar(?:\s+app)?\s*$', p_lower):
+            res = self.device.open_target("calendar")
+            return {"is_task": True, "task_type": res.get("type", "open_app"), "details": res, "feedback": res["feedback"]}
+
         if any(k in p_lower for k in ["what's next", "whats next", "next meeting", "next event", "how long until"]):
             ev, msg = self.calendar.whats_next()
             return {"is_task": True, "task_type": "calendar_view", "details": {"type": "calendar_view", "events": [ev] if ev else [], "mode": "next"}, "feedback": msg}
 
-        if any(k in p_lower for k in ["today's calendar", "todays calendar", "on my calendar", "my schedule", "read calendar", "check calendar", "what meetings"]):
+        if any(k in p_lower for k in ["today's calendar", "todays calendar", "on my calendar", "my schedule", "read calendar", "check calendar", "show calendar", "what meetings", "list calendar", "my calendar"]):
             evs, msg = self.calendar.read_today_speech()
-            return {"is_task": True, "task_type": "calendar_view", "details": {"type": "calendar_view", "events": evs, "mode": "today"}, "feedback": msg}
+            all_evs = self.calendar.list_events("all")
+            return {"is_task": True, "task_type": "calendar_view", "details": {"type": "calendar_view", "events": evs or all_evs[:6], "mode": "today"}, "feedback": msg}
+
+        m_cal_del = re.search(r'\b(?:cancel|delete|remove)\s+(?:the\s+|my\s+)?(?:meeting|event|appointment)\s*(.+)?', p_lower)
+        if m_cal_del:
+            q_cal = (m_cal_del.group(1) or "").strip(" .?!")
+            res = self.calendar.delete_event(q_cal)
+            return {"is_task": True, "task_type": "calendar_action", "details": {"type": "calendar_action", **res}, "feedback": res["feedback"]}
 
         if re.search(r'^(?:move|reschedule)\s+', p_lower) and any(w in p_lower for w in ["meeting", "event", "sync", "call", "o'clock", "pm", "am", "tomorrow", "today", "thursday", "monday", "tuesday", "wednesday", "friday"]):
             mv = self.calendar.move_event(p_clean)
@@ -212,12 +529,149 @@ class AiraOrchestrator:
                     self.pending_action = {"type": "confirm_calendar_move", "move": mv}
             return {"is_task": True, "task_type": "calendar_action", "details": {"type": "calendar_action", **mv}, "feedback": mv["feedback"]}
 
-        if re.search(r'\b(schedule|book|add to calendar|create event|set up a meeting|am i free)\b', p_lower):
+        if re.search(r'\b(schedule|book|add to calendar|create event|set up a meeting|set calendar|set a calendar|am i free)\b', p_lower):
             return self._handle_schedule_request(p_clean, p_lower)
 
         # 9. Communication (Draft / Reply)
-        if any(k in p_lower for k in ["draft email", "draft an email", "compose email", "send email", "send an email", "email to", "mail to", "reply to", "respond to"]):
+        send_email_command = re.match(
+            r'^\s*(?:please\s+)?(?:send|compose|write)\s+(?:an?\s+)?email\b',
+            p_clean,
+            re.IGNORECASE,
+        )
+        if send_email_command:
+            recipient_match = re.search(
+                r'\bto\s+([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+|[A-Z][a-z]+)',
+                p_clean,
+                re.IGNORECASE,
+            )
+            message_match = re.search(
+                r'\b(?:saying|that|body|message|about|subject|regarding)\s+\S',
+                p_clean,
+                re.IGNORECASE,
+            )
+            if not recipient_match:
+                with self.lock:
+                    self.pending_action = {"type": "email_compose_recipient", "user_name": user_name}
+                return {
+                    "is_task": True,
+                    "task_type": "clarify",
+                    "details": {"type": "clarify"},
+                    "feedback": "Who should I email?",
+                }
+            if not message_match:
+                with self.lock:
+                    self.pending_action = {
+                        "type": "email_compose_body",
+                        "recipient": recipient_match.group(1),
+                        "user_name": user_name,
+                    }
+                return {
+                    "is_task": True,
+                    "task_type": "clarify",
+                    "details": {"type": "clarify"},
+                    "feedback": "What should the email say?",
+                }
             return self.comms.start_or_reply_draft(p_clean, user_name)
+
+        if any(k in p_lower for k in ["draft email", "draft an email", "compose email", "email to", "mail to", "reply to", "respond to"]):
+            return self.comms.start_or_reply_draft(p_clean, user_name)
+
+        document_command = re.match(
+            r'^(?:ask|search)\s+(?:my\s+)?(?:files|documents|pdfs?|word\s+(?:docs?|documents?)|text\s+files?)\b',
+            p_clean,
+            re.IGNORECASE,
+        )
+        document_reference = re.search(
+            r'\b(?:my|this|that|these|the|the attached)\s+(?:files|documents?|pdfs?|word\s+(?:docs?|documents?)|text\s+files?)\b'
+            r'|\b(?:in|from|inside|within)\s+(?:the\s+)?(?:files|documents?|pdfs?|word\s+(?:docs?|documents?)|text\s+files?)\b',
+            p_lower,
+        )
+        if document_command or (
+            document_reference
+            and re.match(r'^(?:what|who|when|where|why|how|summari[sz]e|explain|read|answer)\b', p_lower)
+        ):
+            question = p_clean
+            if document_command:
+                question = p_clean[document_command.end():].strip(" :,-")
+                question = re.sub(r'^(?:about|for|to)\s+', '', question, flags=re.IGNORECASE)
+            if not question:
+                return {
+                    "is_task": True,
+                    "task_type": "clarify",
+                    "details": {"type": "clarify"},
+                    "feedback": "What would you like to know about your local documents?",
+                }
+            try:
+                result = self.document_search.ask(question)
+            except DocumentSearchError as exc:
+                return {
+                    "is_task": True,
+                    "task_type": "document_search_error",
+                    "details": {"type": "document_search_error", "message": str(exc)},
+                    "feedback": str(exc),
+                }
+            return {
+                "is_task": True,
+                "task_type": "document_answer",
+                "details": result,
+                "feedback": result["answer"],
+            }
+
+        m_file_delete = re.search(r'^\s*(?:please\s+)?(?:delete|remove|trash)\s+(?:the\s+)?file\s+(.+?)\s*$', p_clean, re.IGNORECASE)
+        if m_file_delete:
+            res = self.device.find_files(m_file_delete.group(1).strip())
+            files = res.get("files", [])
+            if len(files) == 1:
+                target = files[0]
+                with self.lock:
+                    self.pending_action = {"type": "confirm_file_delete", "path": target["path"], "name": target["name"]}
+                details = {
+                    "type": "clarify",
+                    "confirm_kind": "file_delete",
+                    "name": target["name"],
+                    "message": f"Move {target['name']} to the Recycle Bin?",
+                }
+                return {"is_task": True, "task_type": "clarify", "details": details, "feedback": f"Move {target['name']} to the Recycle Bin? Confirm or cancel."}
+            return {"is_task": True, "task_type": "file_search", "details": res, "feedback": res["feedback"]}
+
+        m_file_move = re.search(r'^\s*move\s+(?:the\s+)?file\s+(.+?)\s+to\s+(.+?)\s*[.!?]*$', p_clean, re.IGNORECASE)
+        if m_file_move:
+            res = self.device.find_files(m_file_move.group(1).strip())
+            files = res.get("files", [])
+            if len(files) == 1:
+                destination = m_file_move.group(2).strip()
+                preview = self.device.move_file(files[0]["path"], destination)
+                if preview.get("needs_confirm"):
+                    with self.lock:
+                        self.pending_action = {
+                            "type": "confirm_file_move",
+                            "path": files[0]["path"],
+                            "destination": destination,
+                        }
+                    details = {
+                        "type": "clarify",
+                        "confirm_kind": "file_move",
+                        "name": files[0]["name"],
+                        "destination": os.path.basename(preview["destination"]),
+                        "message": f"Move {files[0]['name']} to {os.path.basename(preview['destination'])}?",
+                    }
+                    return {
+                        "is_task": True,
+                        "task_type": "clarify",
+                        "details": details,
+                        "feedback": f"Move {files[0]['name']} to {details['destination']}? Reply yes to move or no to cancel.",
+                    }
+                return {"is_task": True, "task_type": "file_action", "details": preview, "feedback": preview["feedback"]}
+            return {"is_task": True, "task_type": "file_search", "details": res, "feedback": res["feedback"]}
+
+        m_file_open = re.search(r'^\s*(?:please\s+)?(?:open|launch)\s+(?:the\s+)?file\s+(.+?)\s*$', p_clean, re.IGNORECASE)
+        if m_file_open:
+            res = self.device.find_files(m_file_open.group(1).strip())
+            files = res.get("files", [])
+            if len(files) == 1:
+                opened = self.device.open_file_by_path(files[0]["path"])
+                return {"is_task": True, "task_type": "file_action", "details": opened, "feedback": opened["feedback"]}
+            return {"is_task": True, "task_type": "file_search", "details": res, "feedback": res["feedback"]}
 
         # 10. File Finder by description
         if re.search(r'\b(find|locate)\s+(?:the\s+|my\s+)?(?:file|doc|document|spreadsheet|script|pdf|notes?)\b', p_lower) or re.search(r'^find\s+(?!out\b)([a-zA-Z0-9_\-\.\s]+)$', p_lower):
@@ -232,18 +686,83 @@ class AiraOrchestrator:
             res = self.device.get_recent_files(folder=folder)
             return {"is_task": True, "task_type": "file_search", "details": res, "feedback": res["feedback"]}
 
-        # 11. Saved Scripts & Controlled Power Actions
-        if re.search(r'\b(cancel shutdown|abort shutdown|cancel restart)\b', p_lower):
+        # 11. System Telemetry (CPU/RAM/Disk/Battery), Processes, Power Actions, Saved Scripts & Optional Read-Only PowerShell
+        if re.search(r'\b(cpu usage|cpu load|processor load|ram usage|memory usage|disk usage|disk space|free space|storage space|check disk|check storage|check cpu|check ram|battery|charging|battery level|battery status|system status|system stats|hardware status|pc stats)\b', p_lower):
+            st = self.device.get_system_telemetry()
+            if st.get("error"):
+                return {"is_task": True, "task_type": "system_status", "details": st, "feedback": "Couldn't read system telemetry."}
+            parts = []
+            if "cpu" in p_lower or "system" in p_lower or "hardware" in p_lower or "pc stats" in p_lower:
+                parts.append(f"CPU {st['cpu']}%")
+            if "ram" in p_lower or "memory" in p_lower or "system" in p_lower or "hardware" in p_lower or "pc stats" in p_lower:
+                parts.append(f"RAM {st['ram']}% ({st['ram_used_gb']}/{st['ram_total_gb']} GB)")
+            if "disk" in p_lower or "storage" in p_lower or "space" in p_lower or "system" in p_lower or "hardware" in p_lower or "pc stats" in p_lower:
+                parts.append(f"Disk {st['disk_drive']} {st['disk']}% used ({st['disk_free_gb']} GB free)")
+            if "battery" in p_lower or "charging" in p_lower or "system" in p_lower or "hardware" in p_lower or "pc stats" in p_lower:
+                if st.get("battery") is not None:
+                    parts.append(f"Battery {st['battery']}% ({'charging' if st.get('charging') else 'on battery'})")
+                elif "battery" in p_lower:
+                    parts.append("AC power (no battery)")
+            fb = ", ".join(parts) + "." if parts else f"CPU {st['cpu']}%, RAM {st['ram']}%, Disk {st['disk']}%."
+            return {"is_task": True, "task_type": "system_status", "details": st, "feedback": fb}
+
+        m_kill_proc = re.search(r'^(?:please\s+|can you\s+)?(?:kill|end|terminate)\s+(?:the\s+)?process\s+([a-zA-Z0-9_.\-\s]+)$', p_lower)
+        if m_kill_proc:
+            kres = self.device.kill_process(m_kill_proc.group(1).strip())
+            return {"is_task": True, "task_type": "close_app", "details": kres, "feedback": kres["feedback"]}
+
+        m_close_app = re.search(r'^\s*(?:please\s+|can you\s+|could you\s+)?(?:close|quit|exit|terminate|kill|shut\s+down)\s+(?:the\s+)?(.+?)\s*$', p_clean, re.IGNORECASE)
+        if m_close_app:
+            target = re.sub(r'\b(?:please|now|for me)\b', '', m_close_app.group(1), flags=re.IGNORECASE).strip()
+            target = re.sub(r'\s+(?:app|application|program)$', '', target, flags=re.IGNORECASE)
+            if not re.match(r'^(?:(?:the|my)\s+)?(?:pc|computer|laptop|system|workstation)\b', target, re.IGNORECASE):
+                cres = self.device.close_allowlisted_app(target)
+                return {"is_task": True, "task_type": "close_app", "details": cres, "feedback": cres["feedback"]}
+
+        if any(k in p_lower for k in ["what apps are running", "running apps", "running processes", "active processes", "active tasks", "process list", "check processes", "top processes", "top cpu processes", "ram usage per app", "active applications"]):
+            sort_by = "cpu" if "cpu" in p_lower else "ram"
+            pm = self.device.get_processes(limit=10, sort_by=sort_by)
+            return {"is_task": True, "task_type": "process_matrix", "details": pm, "feedback": f"Showing top {len(pm.get('processes', []))} running processes by {sort_by.upper()}."}
+
+        if re.search(r'\b(cancel shutdown|abort shutdown|cancel restart|abort restart|stop shutdown|stop restart)\b', p_lower):
             pres = self.device.system_power("cancel", confirmed=True)
             return {"is_task": True, "task_type": "security_action", "details": pres, "feedback": pres["feedback"]}
 
-        if re.search(r'^(?:please |can you )?(?:shut down|shutdown|restart|reboot)\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|system)$', p_lower):
-            act = "restart" if any(k in p_lower for k in ("restart", "reboot")) else "shutdown"
-            pres = self.device.system_power(act, delay_seconds=15, confirmed=False)
+        if re.search(r'^(?:please\s+|can you\s+)?lock(?:\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|screen|workstation|system))?$', p_lower):
+            pres = self.device.system_power("lock", confirmed=True)
+            return {"is_task": True, "task_type": "security_action", "details": pres, "feedback": pres["feedback"]}
+
+        if re.search(r'^(?:please\s+|can you\s+)?(?:sleep|put\s+(?:the\s+|my\s+)?(?:pc|computer|laptop)\s+to\s+sleep)(?:\s+(?:pc|computer|laptop))?$', p_lower):
+            pres = self.device.system_power("sleep", confirmed=True)
+            return {"is_task": True, "task_type": "security_action", "details": pres, "feedback": pres["feedback"]}
+
+        m_pwr = re.search(r'^(?:please\s+|can you\s+)?(shut\s*down|shutdown|restart|reboot)(?:\s+(?:the\s+|my\s+)?(?:pc|computer|laptop|system))?(?:\s+in\s+(\d+)\s*(seconds?|secs?|minutes?|mins?))?$', p_lower)
+        if m_pwr:
+            act = "restart" if m_pwr.group(1) in ("restart", "reboot") else "shutdown"
+            delay_s = 15
+            if m_pwr.group(2):
+                val = int(m_pwr.group(2))
+                unit = (m_pwr.group(3) or "sec").lower()
+                delay_s = max(5, val * 60 if unit.startswith("min") else val)
+            pres = self.device.system_power(act, delay_seconds=delay_s, confirmed=False)
             if pres.get("needs_confirm"):
                 with self.lock:
-                    self.pending_action = {"type": "confirm_power", "action": act}
+                    self.pending_action = {"type": "confirm_power", "action": act, "delay_seconds": delay_s}
             return {"is_task": True, "task_type": pres.get("type", "clarify"), "details": pres, "feedback": pres["feedback"]}
+
+        if re.search(r'\b(enable|turn on|activate)\s+(?:optional\s+)?(?:read[\-\s]?only\s+)?powershell\b', p_lower):
+            ps_res = self.device.set_readonly_ps_enabled(True)
+            return {"is_task": True, "task_type": "shell_exec", "details": ps_res, "feedback": ps_res["feedback"]}
+
+        if re.search(r'\b(disable|turn off|deactivate)\s+(?:optional\s+)?(?:read[\-\s]?only\s+)?powershell\b', p_lower):
+            ps_res = self.device.set_readonly_ps_enabled(False)
+            return {"is_task": True, "task_type": "shell_exec", "details": ps_res, "feedback": ps_res["feedback"]}
+
+        m_ps = re.search(r'^(?:please\s+)?(?:run\s+)?(?:read[\-\s]?only\s+)?(?:powershell|ps)\s*[:\-]?\s+(.+)$', p_clean, re.IGNORECASE)
+        if m_ps and not re.search(r'^(?:open|launch|start)\s+', p_lower):
+            ps_cmd = m_ps.group(1).strip()
+            ps_res = self.device.run_readonly_powershell(ps_cmd)
+            return {"is_task": True, "task_type": "shell_exec", "details": ps_res, "feedback": ps_res["feedback"]}
 
         if any(k in p_lower for k in ["list scripts", "saved scripts", "what scripts"]):
             scripts = self.device.list_scripts()
@@ -259,16 +778,20 @@ class AiraOrchestrator:
                     self.pending_action = {"type": "confirm_script", "script_name": sname}
             return {"is_task": True, "task_type": sres.get("type", "shell_exec"), "details": sres, "feedback": sres["feedback"]}
 
-        # 12. Deterministic Windows Volume & Audio Control (set, up, down, mute, unmute, status, presets)
+        # 12. Deterministic Windows Volume & Screen Brightness Control
         vol_res = self.device.handle_volume_command(p_clean)
         if vol_res:
             return {"is_task": True, "task_type": "volume_control", "details": vol_res, "feedback": vol_res["feedback"]}
+
+        bri_res = self.device.handle_brightness_command(p_clean)
+        if bri_res:
+            return {"is_task": True, "task_type": "brightness_control", "details": bri_res, "feedback": bri_res["feedback"]}
 
         # 13. Flexible App / Folder / Site Launcher (handles "can you open X please", trailing punctuation)
         m_open = re.search(r'(?:^|\b)(?:can you |please |could you )?(?:open|launch|start)\s+(?:up\s+)?(.+)$', p_lower)
         if m_open and not any(k in p_lower for k in ["open url", "open link"]) and not re.search(r'\byoutube\b.*\b(?:play|search|listen)\b', p_lower):
             target = re.sub(r'\b(please|now|for me)\b', '', m_open.group(1)).strip(" .!?")
-            res = self.device.open_target(target)
+            res = self.device.open_allowlisted_target(target)
             return {"is_task": True, "task_type": res.get("type", "open_app"), "details": res, "feedback": res["feedback"]}
 
         # 14. Summarization (URL or long text)
@@ -348,6 +871,81 @@ class AiraOrchestrator:
 
         ptype = pending.get("type")
 
+        if ptype == "capture_note_content":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Note cancelled."}
+            title = self.notes_rem._derive_title(p_clean)
+            with self.lock:
+                self.pending_action = {"type": "confirm_capture_note", "content": p_clean, "title": None}
+            return {
+                "is_task": True,
+                "task_type": "clarify",
+                "details": {"type": "clarify", "confirm_kind": "note_save", "title": title, "message": f"Save note '{title}'?"},
+                "feedback": f"Save note '{title}'? Reply yes to save or no to cancel.",
+            }
+
+        if ptype == "capture_journal_content":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Journal entry cancelled."}
+            with self.lock:
+                self.pending_action = {"type": "confirm_capture_journal", "content": p_clean}
+            return {
+                "is_task": True,
+                "task_type": "clarify",
+                "details": {
+                    "type": "clarify",
+                    "confirm_kind": "journal_save",
+                    "message": f"Add this journal entry: {p_clean[:100]}?",
+                },
+                "feedback": "Add this to today's journal? Reply yes to save or no to cancel.",
+            }
+
+        if ptype == "search_files_query":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "File search cancelled."}
+            file_results = self.device.find_files(p_clean)
+            return {"is_task": True, "task_type": "file_search", "details": file_results, "feedback": file_results["feedback"]}
+
+        if ptype == "email_compose_recipient":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "email_cancelled", "details": {"type": "email_cancelled"}, "feedback": "Email draft cancelled."}
+            with self.lock:
+                self.pending_action = {
+                    "type": "email_compose_body",
+                    "recipient": p_clean,
+                    "user_name": pending.get("user_name"),
+                }
+            return {
+                "is_task": True,
+                "task_type": "clarify",
+                "details": {"type": "clarify"},
+                "feedback": "What should the email say?",
+            }
+
+        if ptype == "email_compose_body":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "email_cancelled", "details": {"type": "email_cancelled"}, "feedback": "Email draft cancelled."}
+            email_prompt = f"send email to {pending['recipient']} saying {p_clean}"
+            return self.comms.start_or_reply_draft(email_prompt, pending.get("user_name"))
+
+        if ptype == "search_notes_query":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Search cancelled."}
+            sres = self.notes_rem.search_notes(p_clean, kind=pending.get("kind"))
+            return {"is_task": True, "task_type": "search_notes", "details": sres, "feedback": sres["feedback"]}
+
         if ptype == "weather_city":
             with self.lock:
                 self.pending_action = None
@@ -365,6 +963,36 @@ class AiraOrchestrator:
                     }
                 return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": f"Couldn't fetch live weather for {p_clean} right now."}
             return None
+
+        if ptype == "capture_reminder_full":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Reminder cancelled."}
+            rem_res = self.notes_rem.schedule_reminder(f"remind me {p_clean}")
+            if rem_res.get("task_type") == "clarify":
+                with self.lock:
+                    self.pending_action = rem_res["details"]
+            return rem_res
+
+        if ptype == "alarm_time":
+            if low in no_words:
+                with self.lock:
+                    self.pending_action = None
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Alarm cancelled."}
+            combined = f"{pending.get('raw_prompt', '')} {p_clean}".strip()
+            alm_res = self.alarms.set_alarm(combined)
+            if alm_res.get("task_type") != "clarify":
+                with self.lock:
+                    self.pending_action = None
+            return alm_res
+
+        if ptype == "schedule_details":
+            with self.lock:
+                self.pending_action = None
+            if low in no_words:
+                return {"is_task": True, "task_type": "cancelled", "details": {"type": "cancelled"}, "feedback": "Scheduling cancelled."}
+            return self._handle_schedule_request(f"schedule {p_clean}", f"schedule {p_lower}")
 
         if ptype == "reminder_time":
             if low in no_words:
@@ -388,12 +1016,40 @@ class AiraOrchestrator:
             if ptype == "confirm_clear_notes":
                 self.notes_rem.clear_notes()
                 return {"is_task": True, "task_type": "clear_notes", "details": {"type": "clear_notes"}, "feedback": "Cleared all notes."}
+            if ptype == "confirm_capture_note":
+                note_entry = self.notes_rem.capture_note(pending["content"], title=pending.get("title"))
+                return {
+                    "is_task": True,
+                    "task_type": "note",
+                    "details": note_entry,
+                    "feedback": f"Saved note in {note_entry['filename']}.",
+                }
+            if ptype == "confirm_capture_journal":
+                journal_entry = self.notes_rem.capture_journal(pending["content"])
+                return {
+                    "is_task": True,
+                    "task_type": "journal",
+                    "details": journal_entry,
+                    "feedback": f"Added entry to today's journal ({journal_entry['filename']}).",
+                }
+            if ptype == "confirm_clear_reminders":
+                self.notes_rem.clear_reminders()
+                return {"is_task": True, "task_type": "reminder_action", "details": {"type": "reminder_action"}, "feedback": "Cleared all reminders."}
+            if ptype == "confirm_clear_alarms":
+                self.alarms.clear_alarms()
+                return {"is_task": True, "task_type": "alarm_action", "details": {"type": "alarm_action"}, "feedback": "Cleared all alarms."}
             if ptype == "confirm_script":
                 sres = self.device.run_saved_script(pending["script_name"], confirmed=True)
                 return {"is_task": True, "task_type": sres.get("type", "shell_exec"), "details": sres, "feedback": sres["feedback"]}
             if ptype == "confirm_power":
-                pres = self.device.system_power(pending["action"], delay_seconds=15, confirmed=True)
+                pres = self.device.system_power(pending["action"], delay_seconds=pending.get("delay_seconds", 15), confirmed=True)
                 return {"is_task": True, "task_type": "security_action", "details": pres, "feedback": pres["feedback"]}
+            if ptype == "confirm_file_delete":
+                deleted = self.device.delete_file(pending["path"], confirmed=True)
+                return {"is_task": True, "task_type": "file_action", "details": deleted, "feedback": deleted["feedback"]}
+            if ptype == "confirm_file_move":
+                moved = self.device.move_file(pending["path"], pending["destination"], confirmed=True)
+                return {"is_task": True, "task_type": "file_action", "details": moved, "feedback": moved["feedback"]}
             if ptype == "confirm_calendar_create":
                 prop = pending["proposed"]
                 st = datetime.fromisoformat(prop["start"])
@@ -401,14 +1057,8 @@ class AiraOrchestrator:
                 return {"is_task": True, "task_type": "calendar_action", "details": {"type": "calendar_action", **res}, "feedback": res["feedback"]}
             if ptype == "confirm_calendar_move":
                 mv = pending["move"]
-                all_evs = self.calendar.cal_store.load()
-                for ev in all_evs:
-                    if ev.get("id") == mv["move_target_id"]:
-                        ev["start"] = mv["new_start"]
-                        ev["end"] = mv["new_end"]
-                        break
-                self.calendar.cal_store.save(all_evs)
-                return {"is_task": True, "task_type": "calendar_action", "details": {"type": "calendar_action", "status": "ok"}, "feedback": "Moved event despite overlap."}
+                res = self.calendar.confirm_move(mv)
+                return {"is_task": True, "task_type": "calendar_action", "details": {"type": "calendar_action", **res}, "feedback": res["feedback"]}
 
         # User ignored confirmation and moved on to a different command -> clear pending
         with self.lock:
@@ -418,7 +1068,9 @@ class AiraOrchestrator:
     def _handle_schedule_request(self, p_clean: str, p_lower: str) -> Dict[str, Any]:
         parsed = parse_natural_datetime(p_clean)
         if not parsed:
-            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What day and time?"}
+            with self.lock:
+                self.pending_action = {"type": "schedule_details"}
+            return {"is_task": True, "task_type": "clarify", "details": {"type": "clarify"}, "feedback": "What event should I schedule, and for what day and time?"}
         start_dt, disp = parsed
 
         # Free/conflict query without creating
@@ -430,7 +1082,7 @@ class AiraOrchestrator:
                 return {"is_task": True, "task_type": "calendar_view", "details": {"type": "calendar_view", "events": conflicts}, "feedback": f"Busy then: '{c['title']}'."}
             return {"is_task": True, "task_type": "calendar_view", "details": {"type": "calendar_view", "events": []}, "feedback": f"You're free on {disp}."}
 
-        title = re.sub(r'^(?:please\s+)?(?:schedule|book|add to calendar|create event|set up)\s+(?:a\s+|an\s+)?', '', p_clean, flags=re.IGNORECASE)
+        title = re.sub(r'^(?:please\s+)?(?:schedule|book|add to calendar|create event|set(?:\s+up)?\s+(?:a\s+|an\s+)?(?:calendar(?:\s+event)?|meeting))\s*(?:for|about|on|:)?\s*(?:a\s+|an\s+)?', '', p_clean, flags=re.IGNORECASE)
         title = re.sub(r'\b(?:tomorrow|today|tonight|next\s+\w+|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b', '', title, flags=re.IGNORECASE)
         title = re.sub(r'\b(?:at|for|on)\s+\d{1,2}(?::\d{2})?\s*(?:am|pm|o\'clock)?\b', '', title, flags=re.IGNORECASE).strip(" .,-")
         if not title or len(title) < 2:
@@ -556,12 +1208,32 @@ class AiraOrchestrator:
         }
 
     def poll_proactive(self) -> Optional[Dict[str, Any]]:
-        """Check for ONE non-nagging proactive item: morning brief (6am-11am once/day) or lapsing reminder."""
+        """Check for ONE non-nagging proactive item: due alarm, due reminder, 15-min nudge, or morning brief."""
         now = datetime.now()
         today_str = now.strftime("%Y-%m-%d")
         st = self.proactive_state_store.load()
 
-        # 1. Lapsing reminder nudge takes top priority (said once, never nags)
+        # 0. Due alarms take top priority (ring immediately!)
+        due_alarms = self.alarms.check_due_alarms()
+        if due_alarms:
+            alm = due_alarms[0]
+            return {
+                "kind": "alarm_triggered",
+                "feedback": f"Alarm ({alm['time_display']}): {alm['label']}.",
+                "details": {**alm, "type": "alarm_triggered"}
+            }
+
+        # 0b. Reminders due right now
+        due_rems = self.notes_rem.get_due_reminders()
+        if due_rems:
+            rem = due_rems[0]
+            return {
+                "kind": "reminder_due",
+                "feedback": f"Reminder due now: {rem['text']}.",
+                "details": {**rem, "type": "reminder_due"}
+            }
+
+        # 1. Lapsing reminder nudge takes next priority (said once, never nags)
         nudge = self.notes_rem.get_lapsing_nudge()
         if nudge:
             return {

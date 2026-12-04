@@ -1,6 +1,7 @@
 import os
 import io
 import json
+import re
 import wave
 import threading
 import urllib.request
@@ -8,11 +9,14 @@ import urllib.error
 import speech_recognition as sr
 import av
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, Response, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, JSONResponse, StreamingResponse, HTMLResponse
 from fastapi.middleware.cors import CORSMiddleware
 from aira_memory import PersonalMemoryEngine
 from aira_orchestrator import AiraOrchestrator, sanitize_reply, should_answer_long
-from aira_tools import extract_keywords, fuzzy_fix_city, normalize_typos
+from aira_tools import TodoStoreError, extract_keywords, fuzzy_fix_city, normalize_typos
+from document_qa import DocumentSearchError
+from google_workspace import GoogleWorkspaceError
+from spotify_playback import SpotifyPlaybackError
 
 app = FastAPI(title="AIRA Voice Assistant Server")
 
@@ -735,22 +739,7 @@ class ExecutiveDecisionEngine:
             return None
 
     def _get_system_stats(self) -> dict:
-        try:
-            import psutil
-            cpu = round(psutil.cpu_percent(interval=0.25))
-            ram = round(psutil.virtual_memory().percent)
-            battery = psutil.sensors_battery()
-            batt_pct = round(battery.percent) if battery else None
-            is_charging = bool(battery.power_plugged) if battery else False
-            return {
-                "type": "system_status",
-                "cpu": cpu,
-                "ram": ram,
-                "battery": batt_pct,
-                "charging": is_charging
-            }
-        except Exception as e:
-            return {"type": "system_status", "error": str(e), "cpu": None, "ram": None, "battery": None, "charging": False}
+        return orchestrator.device.get_system_telemetry()
 
     def _control_volume(self, action: str) -> str:
         try:
@@ -966,27 +955,7 @@ class ExecutiveDecisionEngine:
             return {"type": "security_action", "action": "lock", "feedback": f"Lock notice: {e}"}
 
     def _get_process_matrix(self) -> dict:
-        try:
-            import psutil
-            agg = {}
-            for p in psutil.process_iter(['pid', 'name', 'memory_percent']):
-                try:
-                    info = p.info
-                    name = info.get("name") or "unknown"
-                    mem = info.get("memory_percent") or 0.0
-                    if mem > 0.1:
-                        if name not in agg:
-                            agg[name] = {"name": name, "ram_pct": 0.0, "count": 0}
-                        agg[name]["ram_pct"] += mem
-                        agg[name]["count"] += 1
-                except Exception:
-                    pass
-            sorted_procs = sorted(agg.values(), key=lambda x: x["ram_pct"], reverse=True)[:6]
-            for sp in sorted_procs:
-                sp["ram_pct"] = round(sp["ram_pct"], 1)
-            return {"type": "process_matrix", "processes": sorted_procs}
-        except Exception as e:
-            return {"type": "process_matrix", "processes": []}
+        return orchestrator.device.get_processes(limit=10, sort_by="ram")
 
     def _get_network_radar(self) -> dict:
         try:
@@ -1769,7 +1738,9 @@ def generate_dynamic_fallback(prompt_text: str) -> str:
     except Exception:
         pass
 
-    return "Local AI brain is unreachable right now. Ensure Ollama is running on port 11434."
+    if not is_ollama_alive():
+        return "Local Ollama is unavailable. AIRA tried to start it; check Ollama and retry."
+    return "Ollama is running, but AIRA could not get a model response. Check the server log and retry."
 
 def get_best_ollama_model():
     try:
@@ -1863,7 +1834,17 @@ def chat_completion(payload: dict):
     # Model 2 & Unified Orchestrator: Tools, Memory Lifecycle, Multi-Step Work, Calendar, Comms, Notes/Reminders
     mem = load_memory()
     user_name = mem.get("user_name")
-    task_decision = orchestrator.process(user_prompt, user_name)
+    try:
+        task_decision = orchestrator.process(user_prompt, user_name)
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        task_decision = {
+            "is_task": True,
+            "task_type": "error",
+            "details": {"type": "error", "message": str(exc)},
+            "feedback": f"Action hit an internal error: {exc}"
+        }
 
     if task_decision.get("is_task"):
         feedback = sanitize_reply(task_decision.get("feedback", "Done."), allow_long=True)
@@ -1917,8 +1898,9 @@ def chat_completion(payload: dict):
         "Reply in 1 crisp, direct sentence (max 20 words). No preamble, no 'Certainly!', no 'Sure!', no repeating the user's question."
     )
 
+    assistant_owner = f"{user_name}'s" if user_name else "your"
     system_content = (
-        "You are AIRA, Nithin's sharp local voice and Windows desktop assistant — dry, direct, accurate, zero fluff.\n"
+        f"You are AIRA, {assistant_owner} sharp local voice and Windows desktop assistant — dry, direct, accurate, zero fluff.\n"
         f"{ground_truth}"
         f"{interrupt_ctx}"
         + (f"USER CONTEXT: {mem_summary}\n" if mem_summary else "")
@@ -1943,6 +1925,8 @@ def chat_completion(payload: dict):
             break
     chat_messages = [system_msg] + filtered_history
 
+    if not is_ollama_alive():
+        ensure_ollama()
     active_model = get_best_ollama_model()
     predict_limit = 180 if is_long_q else 50
 
@@ -2000,7 +1984,8 @@ def chat_completion(payload: dict):
                         fallback = sanitize_reply(generate_dynamic_fallback(user_prompt), allow_long=is_long_q)
                         yield f"data: {json.dumps({'content': fallback})}\n\n"
                     yield "data: [DONE]\n\n"
-            except Exception:
+            except Exception as exc:
+                print(f"[AIRA] Ollama streaming request failed: {exc}", flush=True)
                 fallback = sanitize_reply(generate_dynamic_fallback(user_prompt), allow_long=is_long_q)
                 if resurface_hint:
                     fallback = f"{fallback} {resurface_hint}"
@@ -2045,8 +2030,8 @@ def chat_completion(payload: dict):
                     oreply = f"{oreply} {resurface_hint}"
                 threading.Thread(target=extract_and_update_memory, args=(user_prompt, oreply), daemon=True).start()
                 return {"reply": oreply, "source": f"local_ollama_{active_model}"}
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[AIRA] Ollama chat request failed: {exc}", flush=True)
 
     # 1b. Try Local Ollama v1 API (/v1/chat/completions)
     try:
@@ -2069,8 +2054,8 @@ def chat_completion(payload: dict):
                 if oreply.lower().startswith(prefix.lower()):
                     oreply = oreply[len(prefix):].strip()
             return {"reply": oreply, "source": f"local_ollama_{active_model}"}
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"[AIRA] Ollama OpenAI-compatible request failed: {exc}", flush=True)
 
     # 2. Try Hugging Face router if credit not exhausted
     if token and not HF_CREDIT_EXHAUSTED:
@@ -2188,16 +2173,75 @@ def get_tasks_api():
     return {"tasks": executive_engine.load_tasks()}
 
 @app.get("/api/notes")
-def get_notes_api():
-    return {"notes": executive_engine.load_notes()}
+def get_notes_api(q: str = "", kind: str = ""):
+    kind_f = kind.strip().lower() if kind and kind.strip().lower() in ("note", "journal") else None
+    if q and q.strip():
+        res = orchestrator.notes_rem.search_notes(q.strip(), kind=kind_f)
+        return {"notes": res["results"], "notes_dir": orchestrator.notes_rem.notes_dir, "count": len(res["results"]), "query": q.strip()}
+    items = orchestrator.notes_rem.list_all_markdown_notes(kind=kind_f, newest_first=True)
+    stripped = [{k: v for k, v in it.items() if k != "raw_markdown"} for it in items]
+    return {"notes": stripped, "notes_dir": orchestrator.notes_rem.notes_dir, "count": len(stripped)}
 
 @app.post("/api/notes")
 def add_note_api(payload: dict):
-    content = payload.get("content", "").strip()
+    if payload.get("confirmed") is not True:
+        raise HTTPException(status_code=409, detail="Confirmation required before saving a note.")
+    content = (payload.get("content") or "").strip()
     if not content:
         raise HTTPException(status_code=400, detail="Note content required.")
-    note = orchestrator.notes_rem.capture_note(content)
-    return {"status": "ok", "note": note}
+    kind = (payload.get("kind") or "note").strip().lower()
+    title = (payload.get("title") or "").strip() or None
+    tags = payload.get("tags") if isinstance(payload.get("tags"), list) else None
+    if kind == "journal":
+        date_str = (payload.get("date") or "").strip() or None
+        note = orchestrator.notes_rem.capture_journal(content, date_str=date_str, tags=tags)
+    else:
+        note = orchestrator.notes_rem.capture_note(content, title=title, tags=tags)
+    return {"status": "ok", "note": note, "notes_dir": orchestrator.notes_rem.notes_dir}
+
+@app.get("/api/notes/search")
+def search_notes_api(q: str = "", kind: str = "", limit: int = 20):
+    kind_f = kind.strip().lower() if kind and kind.strip().lower() in ("note", "journal") else None
+    return orchestrator.notes_rem.search_notes(q.strip(), kind=kind_f, limit=max(1, min(100, limit)))
+
+@app.get("/api/notes/file")
+def get_note_file_api(name: str = ""):
+    res = orchestrator.notes_rem.read_markdown_file(name)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Note file not found."))
+    return res
+
+@app.put("/api/notes/file")
+def update_note_file_api(payload: dict):
+    name = (payload.get("name") or "").strip()
+    raw_markdown = payload.get("raw_markdown")
+    if not name or raw_markdown is None:
+        raise HTTPException(status_code=400, detail="File name and raw_markdown content required.")
+    if payload.get("confirmed") is not True:
+        raise HTTPException(status_code=409, detail="Confirmation required before saving note changes.")
+    res = orchestrator.notes_rem.save_markdown_file(name, str(raw_markdown))
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=400, detail=res.get("feedback", "Could not save note."))
+    return res
+
+@app.delete("/api/notes/file")
+def delete_note_file_api(name: str = "", confirmed: bool = False):
+    if not confirmed:
+        raise HTTPException(status_code=409, detail="Confirmation required before deleting a note.")
+    res = orchestrator.notes_rem.delete_markdown_file(name)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Note file not found."))
+    return res
+
+@app.post("/api/notes/open-folder")
+def open_notes_folder_api():
+    notes_dir = orchestrator.notes_rem.notes_dir
+    os.makedirs(notes_dir, exist_ok=True)
+    try:
+        os.startfile(notes_dir)
+        return {"status": "ok", "notes_dir": notes_dir}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/api/reminders")
 def get_reminders_api():
@@ -2230,9 +2274,184 @@ def add_reminder_api(payload: dict):
         return {"status": "ok", "reminder": entry}
     return orchestrator.notes_rem.schedule_reminder(f"remind me {text}")
 
+@app.post("/api/reminders/{rem_id}/complete")
+def complete_reminder_api(rem_id: str):
+    res = orchestrator.notes_rem.complete_reminder(rem_id)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Reminder not found."))
+    return res
+
+@app.delete("/api/reminders/{rem_id}")
+def delete_reminder_api(rem_id: str):
+    res = orchestrator.notes_rem.delete_reminder(rem_id)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Reminder not found."))
+    return res
+
+@app.get("/api/todos")
+def get_todos_api():
+    try:
+        return {"todos": orchestrator.todos.list_todos()}
+    except TodoStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+@app.post("/api/todos")
+def add_todo_api(payload: dict):
+    try:
+        todo = orchestrator.todos.add_todo(payload.get("title", ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TodoStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    return {"status": "ok", "todo": todo}
+
+@app.put("/api/todos/{todo_id}")
+def update_todo_api(todo_id: str, payload: dict):
+    try:
+        todo = orchestrator.todos.set_completed(todo_id, payload.get("completed"))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except TodoStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if todo is None:
+        raise HTTPException(status_code=404, detail="To-do item not found.")
+    return {"status": "ok", "todo": todo}
+
+@app.delete("/api/todos/{todo_id}")
+def delete_todo_api(todo_id: str):
+    try:
+        deleted = orchestrator.todos.delete_todo(todo_id)
+    except TodoStoreError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="To-do item not found.")
+    return {"status": "ok"}
+
 @app.get("/api/calendar")
 def get_calendar_api():
-    return {"events": orchestrator.calendar.list_events("all")}
+    try:
+        return {"events": orchestrator.calendar.list_events("all")}
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+@app.get("/api/google/status")
+def google_status_api():
+    return orchestrator.google.status()
+
+@app.post("/api/google/connect")
+def google_connect_api():
+    try:
+        return {"url": orchestrator.google.begin_oauth()}
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@app.get("/api/google/oauth/callback", response_class=HTMLResponse)
+def google_oauth_callback_api(code: str = "", state: str = "", error: str = ""):
+    if error:
+        return HTMLResponse(
+            "<main><h2>Google connection cancelled</h2><p>You can close this window and return to AIRA.</p></main>",
+            status_code=400,
+        )
+    try:
+        orchestrator.google.finish_oauth(code, state)
+    except GoogleWorkspaceError as exc:
+        import html
+        message = html.escape(str(exc))
+        return HTMLResponse(
+            f"<main><h2>Google connection failed</h2><p>{message}</p><p>You can close this window and retry in AIRA.</p></main>",
+            status_code=400,
+        )
+    return HTMLResponse(
+        "<main><h2>Google connected</h2><p>You can close this window and return to AIRA.</p></main>"
+        "<script>window.close();</script>"
+    )
+
+@app.post("/api/google/disconnect")
+def google_disconnect_api():
+    try:
+        orchestrator.google.disconnect()
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return orchestrator.google.status()
+
+@app.get("/api/spotify/status")
+def spotify_status_api():
+    try:
+        return orchestrator.spotify.status()
+    except SpotifyPlaybackError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+@app.post("/api/spotify/client-id")
+def spotify_client_id_api(payload: dict):
+    try:
+        return orchestrator.spotify.set_client_id(payload.get("client_id", ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpotifyPlaybackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@app.post("/api/spotify/connect")
+def spotify_connect_api():
+    try:
+        return {"url": orchestrator.spotify.begin_oauth()}
+    except SpotifyPlaybackError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+@app.get("/api/spotify/oauth/callback", response_class=HTMLResponse)
+def spotify_oauth_callback_api(code: str = "", state: str = "", error: str = ""):
+    if error:
+        return HTMLResponse(
+            "<main><h2>Spotify connection cancelled</h2><p>You can close this window and return to AIRA.</p></main>",
+            status_code=400,
+        )
+    try:
+        orchestrator.spotify.finish_oauth(code, state)
+    except SpotifyPlaybackError as exc:
+        import html
+        message = html.escape(str(exc))
+        return HTMLResponse(
+            f"<main><h2>Spotify connection failed</h2><p>{message}</p><p>You can close this window and retry in AIRA.</p></main>",
+            status_code=400,
+        )
+    return HTMLResponse(
+        "<main><h2>Spotify connected</h2><p>You can close this window and return to AIRA.</p></main>"
+        "<script>window.close();</script>"
+    )
+
+@app.post("/api/spotify/disconnect")
+def spotify_disconnect_api():
+    try:
+        orchestrator.spotify.disconnect()
+        return orchestrator.spotify.status()
+    except SpotifyPlaybackError as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+@app.post("/api/spotify/play")
+def spotify_play_api(payload: dict):
+    try:
+        return orchestrator.spotify.play_track(payload.get("query", ""))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except SpotifyPlaybackError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+@app.get("/api/google/inbox")
+def google_inbox_api():
+    if not orchestrator.google.has_token():
+        raise HTTPException(status_code=409, detail="Connect a Google account to read Gmail.")
+    try:
+        return {"messages": orchestrator.google.list_gmail()}
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+@app.get("/api/google/messages/{message_id}")
+def google_message_api(message_id: str):
+    if not orchestrator.google.has_token():
+        raise HTTPException(status_code=409, detail="Connect a Google account to read Gmail.")
+    try:
+        return {"message": orchestrator.google.get_gmail_message(message_id)}
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 @app.post("/api/calendar")
 def add_calendar_api(payload: dict):
@@ -2241,15 +2460,168 @@ def add_calendar_api(payload: dict):
     if not title or not start:
         raise HTTPException(status_code=400, detail="Title and start ISO timestamp required.")
     from datetime import datetime
-    res = orchestrator.calendar.create_event(
-        title=title,
-        start_dt=datetime.fromisoformat(start),
-        duration_mins=int(payload.get("duration_mins", 30)),
-        notes=payload.get("notes", ""),
-        doc_link=payload.get("doc_link", ""),
-        force=bool(payload.get("force", False))
-    )
+    try:
+        res = orchestrator.calendar.create_event(
+            title=title,
+            start_dt=datetime.fromisoformat(start),
+            duration_mins=int(payload.get("duration_mins", 30)),
+            notes=payload.get("notes", ""),
+            doc_link=payload.get("doc_link", ""),
+            force=bool(payload.get("force", False))
+        )
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if res.get("status") == "error":
+        raise HTTPException(status_code=502, detail=res.get("feedback", "Could not create calendar event."))
     return res
+
+@app.delete("/api/calendar/{event_id}")
+def delete_calendar_api(event_id: str):
+    try:
+        res = orchestrator.calendar.delete_event(event_id)
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if res.get("status") != "ok":
+        status_code = 502 if "Google Calendar" in str(res.get("feedback") or "") else 404
+        raise HTTPException(status_code=status_code, detail=res.get("feedback", "Event not found."))
+    return res
+
+@app.post("/api/calendar/{event_id}/open")
+def open_calendar_ics_api(event_id: str):
+    try:
+        res = orchestrator.calendar.export_event_ics(event_id, open_local=True)
+    except GoogleWorkspaceError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if res.get("status") != "ok":
+        status_code = 502 if "Google Calendar" in str(res.get("feedback") or "") else 404
+        raise HTTPException(status_code=status_code, detail=res.get("feedback", "Could not open event."))
+    return res
+
+@app.get("/api/alarms")
+def get_alarms_api():
+    alarms, _ = orchestrator.alarms.list_alarms()
+    return {"alarms": alarms}
+
+@app.post("/api/alarms")
+def add_alarm_api(payload: dict):
+    time_str = (payload.get("time") or payload.get("prompt") or "").strip()
+    if not time_str:
+        raise HTTPException(status_code=400, detail="Alarm time required.")
+    label = (payload.get("label") or "").strip()
+    repeat = (payload.get("repeat") or "once").strip()
+    res = orchestrator.alarms.set_alarm(time_str, label=label, repeat=repeat)
+    if res.get("task_type") == "clarify":
+        raise HTTPException(status_code=400, detail=res.get("feedback", "Invalid alarm time."))
+    return {"status": "ok", "alarm": res.get("details"), "feedback": res.get("feedback")}
+
+@app.post("/api/alarms/{alarm_id}/toggle")
+def toggle_alarm_api(alarm_id: str, payload: dict = None):
+    enabled = payload.get("enabled") if isinstance(payload, dict) and "enabled" in payload else None
+    res = orchestrator.alarms.toggle_alarm(alarm_id, enabled=enabled)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Alarm not found."))
+    return res
+
+@app.post("/api/alarms/{alarm_id}/snooze")
+def snooze_alarm_api(alarm_id: str, payload: dict = None):
+    mins = int(payload.get("minutes", 10)) if isinstance(payload, dict) else 10
+    res = orchestrator.alarms.snooze_alarm(alarm_id, minutes=mins)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Alarm not found."))
+    return res
+
+@app.delete("/api/alarms/{alarm_id}")
+def delete_alarm_api(alarm_id: str):
+    res = orchestrator.alarms.delete_alarm(alarm_id)
+    if res.get("status") != "ok":
+        raise HTTPException(status_code=404, detail=res.get("feedback", "Alarm not found."))
+    return res
+
+@app.post("/api/open-app")
+def open_app_api(payload: dict):
+    app_name = (payload.get("app") or "").strip()
+    if not app_name:
+        raise HTTPException(status_code=400, detail="Application name required.")
+    return orchestrator.device.open_allowlisted_target(app_name)
+
+@app.post("/api/close-app")
+def close_app_api(payload: dict):
+    app_name = (payload.get("app") or "").strip()
+    if not app_name:
+        raise HTTPException(status_code=400, detail="Application name required.")
+    return orchestrator.device.close_allowlisted_app(app_name)
+
+@app.get("/api/files/allowed-folders")
+def get_allowed_file_folders_api():
+    return {"folders": orchestrator.device.allowed_file_folders()}
+
+@app.get("/api/system/stats")
+def get_system_stats_api():
+    stats = orchestrator.device.get_system_telemetry()
+    vol = orchestrator.device.get_volume_status()
+    bri = orchestrator.device.get_brightness()
+    ps_cfg = orchestrator.device.get_readonly_ps_config()
+    return {
+        "stats": stats,
+        "volume": vol,
+        "brightness": bri,
+        "readonly_ps": ps_cfg,
+        "scheduled_power": orchestrator.device._scheduled_power,
+    }
+
+@app.get("/api/system/processes")
+def get_system_processes_api(sort: str = "ram", limit: int = 12):
+    sort_by = "cpu" if (sort or "").lower() == "cpu" else "ram"
+    return orchestrator.device.get_processes(limit=limit, sort_by=sort_by)
+
+@app.post("/api/system/processes/kill")
+def kill_system_process_api(payload: dict):
+    target = (payload.get("target") or "").strip()
+    if not target:
+        raise HTTPException(status_code=400, detail="Process target required.")
+    return orchestrator.device.kill_process(target)
+
+@app.post("/api/system/volume")
+def set_system_volume_api(payload: dict):
+    if "muted" in payload and "level" not in payload:
+        return orchestrator.device.set_volume_muted(bool(payload.get("muted")))
+    level = payload.get("level")
+    if level is None:
+        return orchestrator.device.get_volume_status()
+    return orchestrator.device.set_exact_volume(int(level))
+
+@app.post("/api/system/brightness")
+def set_system_brightness_api(payload: dict):
+    level = payload.get("level")
+    if level is None:
+        return orchestrator.device.get_brightness()
+    return orchestrator.device.set_brightness(int(level))
+
+@app.post("/api/system/power")
+def system_power_api(payload: dict):
+    action = (payload.get("action") or "").strip().lower()
+    delay_seconds = int(payload.get("delay_seconds", 15))
+    confirmed = bool(payload.get("confirmed", False))
+    res = orchestrator.device.system_power(action, delay_seconds=delay_seconds, confirmed=confirmed)
+    if res.get("needs_confirm"):
+        with orchestrator.lock:
+            orchestrator.pending_action = {"type": "confirm_power", "action": action, "delay_seconds": delay_seconds}
+    return res
+
+@app.get("/api/system/powershell")
+def get_readonly_ps_api():
+    return orchestrator.device.get_readonly_ps_config()
+
+@app.post("/api/system/powershell/config")
+def set_readonly_ps_config_api(payload: dict):
+    return orchestrator.device.set_readonly_ps_enabled(bool(payload.get("enabled", False)))
+
+@app.post("/api/system/powershell")
+def run_readonly_ps_api(payload: dict):
+    cmd = (payload.get("command") or "").strip()
+    if not cmd:
+        raise HTTPException(status_code=400, detail="PowerShell command required.")
+    return orchestrator.device.run_readonly_powershell(cmd)
 
 @app.get("/api/inbox")
 def get_inbox_api():
@@ -2270,6 +2642,31 @@ def open_file_api(payload: dict):
     if not path:
         raise HTTPException(status_code=400, detail="File path required.")
     return orchestrator.device.open_file_by_path(path)
+
+@app.post("/api/files/move")
+def move_file_api(payload: dict):
+    path = (payload.get("path") or "").strip()
+    destination = (payload.get("destination") or "").strip()
+    if not path or not destination:
+        raise HTTPException(status_code=400, detail="File path and destination folder are required.")
+    return orchestrator.device.move_file(path, destination, confirmed=payload.get("confirmed") is True)
+
+@app.post("/api/documents/ask")
+def ask_documents_api(payload: dict):
+    question = (payload.get("question") or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="A document question is required.")
+    try:
+        return orchestrator.document_search.ask(question)
+    except DocumentSearchError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+@app.post("/api/files/delete")
+def delete_file_api(payload: dict):
+    path = (payload.get("path") or "").strip()
+    if not path:
+        raise HTTPException(status_code=400, detail="File path required.")
+    return orchestrator.device.delete_file(path, confirmed=payload.get("confirmed") is True)
 
 if __name__ == "__main__":
     import uvicorn

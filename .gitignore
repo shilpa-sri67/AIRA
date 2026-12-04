@@ -8,6 +8,12 @@ __pycache__/
 scratch/
 *.log
 server_log.txt
+google_credentials.json
+google_token.json*
+spotify_client.json
+spotify_token.json*
+aira_todos.json*
+aira_document_index.json*
 
 # Virtual environments
 .env
