@@ -9,7 +9,22 @@
       "densist"
     ],
     "status": "pending",
-    "nudged": false,
-    "created_at": "2026-12-02T22:23:04.757940"
+    "nudged": true,
+    "created_at": "2026-12-02T22:23:04.757940",
+    "fired": true
+  },
+  {
+    "id": "rem_1796267213533",
+    "type": "reminder",
+    "text": "remind me 3pm today",
+    "due_at": "2026-12-03T15:00:00",
+    "due_display": "Thu Dec 03, 03:00 PM",
+    "keywords": [
+      "3pm"
+    ],
+    "status": "pending",
+    "nudged": true,
+    "created_at": "2026-12-03T08:36:53.533487",
+    "fired": true
   }
 ]

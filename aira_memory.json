@@ -1,10 +1,10 @@
 {
-  "user_name": "Nithin",
+  "user_name": "Shilpa",
   "facts": [
     "User is building a voice AI system and enjoys machine learning.",
-    "User's name is Nithin.",
     "User is working on an AI companion called AIRA.",
-    "User favorite programming language is Python."
+    "User favorite programming language is Python.",
+    "User's name is Shilpa."
   ],
   "structured_facts": [
     {
@@ -24,8 +24,8 @@
       "value": "Nithin",
       "text": "User's name is Nithin.",
       "created_at": "2026-12-01T12:41:20.707090",
-      "updated_at": "2026-12-01T12:41:20.707090",
-      "active": true
+      "updated_at": "2026-12-03T09:49:17.988336",
+      "active": false
     },
     {
       "id": "fact_1796109110980_2",
@@ -46,508 +46,518 @@
       "created_at": "2026-12-01T12:41:51.017215",
       "updated_at": "2026-12-01T12:41:51.017215",
       "active": true
+    },
+    {
+      "id": "fact_1796271557988_4",
+      "category": "identity",
+      "subject": "user_name",
+      "value": "Shilpa",
+      "text": "User's name is Shilpa.",
+      "created_at": "2026-12-03T09:49:17.988336",
+      "updated_at": "2026-12-03T09:49:17.988336",
+      "active": true
     }
   ],
   "recent_chats": [
     {
-      "time": "2026-11-30T10:46:34.938379",
-      "user": "Mute sound",
-      "assistant": "Toggled system mute."
+      "time": "2026-12-03T08:36:00.101201",
+      "user": "add to my journal taht i had a bad day today",
+      "assistant": "Added to today's journal (2026-12-03 - Journal.md): 'taht i had a bad day today'."
     },
     {
-      "time": "2026-11-30T10:51:09.225600",
-      "user": "What is the weather in Bangalore?",
-      "assistant": "In Bengaluru, India, it is currently 23 degrees Celsius with Overcast and 39% humidity."
+      "time": "2026-12-03T08:36:14.957042",
+      "user": "Take a note that API chat endpoint creates Markdown files",
+      "assistant": "Noted in 2026-12-03_083614_api-chat-endpoint-creates-markdown-files.md: 'API chat endpoint creates Markdown files'."
     },
     {
-      "time": "2026-11-30T10:51:09.559802",
-      "user": "Tell me about Nikola Tesla",
-      "assistant": "Nikola Tesla was a Serbian-American engineer, futurist, and inventor."
+      "time": "2026-12-03T08:36:53.571284",
+      "user": "set reminder for 3pm today",
+      "assistant": "Reminder set for Thu Dec 03, 03:00 PM: remind me 3pm today."
     },
     {
-      "time": "2026-11-30T10:51:09.702646",
-      "user": "Check system status",
-      "assistant": "CPU is at 57%, RAM is at 90%, and battery is at 57% and charging."
+      "time": "2026-12-03T08:38:08.835422",
+      "user": "search nvedia sca",
+      "assistant": "Searching Google for 'nvedia sca'."
     },
     {
-      "time": "2026-11-30T10:51:09.743901",
-      "user": "Mute sound",
-      "assistant": "Toggled system mute."
+      "time": "2026-12-03T08:40:39.264870",
+      "user": "add i ahve to submit phv assaignment to my to do list",
+      "assistant": "Added to to-do list (2026-12-03 - To-Do.md): 'ahave to submit phv assignment'."
     },
     {
-      "time": "2026-11-30T18:57:42.341465",
-      "user": "Take a screenshot",
-      "assistant": "Desktop screenshot captured."
+      "time": "2026-12-03T08:46:04.592758",
+      "user": "add milk to to do list",
+      "assistant": "Got it! Adding milk to your to-do list."
     },
     {
-      "time": "2026-11-30T18:57:47.613059",
-      "user": "Give me tech news",
-      "assistant": "Here are the top trending tech headlines."
+      "time": "2026-12-03T08:55:38.882711",
+      "user": "increase britness",
+      "assistant": "Brightness set to 85%."
     },
     {
-      "time": "2026-11-30T18:57:47.674958",
-      "user": "Turn off screen",
-      "assistant": "Display power suspended."
+      "time": "2026-12-03T08:56:08.176366",
+      "user": "increase brightness to 100",
+      "assistant": "Brightness set to 100%."
     },
     {
-      "time": "2026-11-30T18:57:50.324319",
-      "user": "What apps are running?",
-      "assistant": "Detected 6 active applications."
-    },
-    {
-      "time": "2026-11-30T18:57:51.522053",
-      "user": "Check network status",
-      "assistant": "Network is Online with 732 milliseconds latency."
-    },
-    {
-      "time": "2026-11-30T19:06:58.256131",
-      "user": "Take a screenshot",
-      "assistant": "Desktop screenshot captured."
-    },
-    {
-      "time": "2026-11-30T19:06:58.285734",
-      "user": "Set a timer for 2 minutes",
-      "assistant": "Starting a 2 minutes timer."
-    },
-    {
-      "time": "2026-11-30T19:07:03.573846",
-      "user": "Give me tech news",
-      "assistant": "Here are the top trending tech headlines."
-    },
-    {
-      "time": "2026-11-30T19:07:03.669530",
-      "user": "Turn off screen",
-      "assistant": "Display power suspended."
-    },
-    {
-      "time": "2026-11-30T19:07:09.373002",
-      "user": "What apps are running?",
-      "assistant": "Detected 6 active applications."
-    },
-    {
-      "time": "2026-11-30T19:07:09.852991",
-      "user": "Check network status",
-      "assistant": "Network is Online with 413 milliseconds latency."
-    },
-    {
-      "time": "2026-11-30T15:52:58.161039",
-      "user": "whats my ram status",
-      "assistant": "90%"
-    },
-    {
-      "time": "2026-11-30T15:53:20.614800",
+      "time": "2026-12-03T08:56:32.464788",
       "user": "whats on my display",
-      "assistant": "I'm not sure what you mean with \"on my display.\" Could you please provide more context or clarify your question?"
+      "assistant": "Desktop screenshot captured."
     },
     {
-      "time": "2026-11-30T15:53:40.638035",
-      "user": "open youtube and play techno gamerz",
-      "assistant": "Opening Youtube for you now!"
+      "time": "2026-12-03T08:57:00.794964",
+      "user": "can you open applications",
+      "assistant": "I couldn't find an installed app, folder, or site matching 'applications'."
     },
     {
-      "time": "2026-11-30T15:53:58.941567",
-      "user": "mute",
-      "assistant": "Toggled system mute."
+      "time": "2026-12-03T08:57:16.412857",
+      "user": "open instagram",
+      "assistant": "Opened Instagram."
     },
     {
-      "time": "2026-11-30T15:54:09.822030",
-      "user": "unmute",
-      "assistant": "Toggled system unmute."
+      "time": "2026-12-03T08:57:57.276221",
+      "user": "open youtube and play starboy song",
+      "assistant": "Opened YouTube search for 'starboy song'."
     },
     {
-      "time": "2026-11-30T15:54:30.369440",
-      "user": "reduce volume to 50%",
-      "assistant": "Reduced volume to 50%."
+      "time": "2026-12-03T08:58:32.577156",
+      "user": "play the song opened in youtube",
+      "assistant": "Playing 'the song opened' on YouTube."
     },
     {
-      "time": "2026-11-30T15:56:23.105612",
+      "time": "2026-12-03T08:59:01.942867",
+      "user": "play starboy in youtube",
+      "assistant": "Playing 'starboy' on YouTube."
+    },
+    {
+      "time": "2026-12-03T09:00:52.391750",
+      "user": "stop the song",
+      "assistant": "The song has stopped."
+    },
+    {
+      "time": "2026-12-03T09:01:34.026581",
+      "user": "open spotify webplayer",
+      "assistant": "I couldn't find an installed app, folder, or site matching 'spotify webplayer'."
+    },
+    {
+      "time": "2026-12-03T09:05:01.457897",
+      "user": "add milk tomy  to do",
+      "assistant": "Added milk to your to-do list."
+    },
+    {
+      "time": "2026-12-03T09:07:00.267162",
+      "user": "can you access the microsoft to do app",
+      "assistant": "I'm sorry, but I can't access the Microsoft To-Do app directly. However, I can help you find the app if you could provide me with more details."
+    },
+    {
+      "time": "2026-12-03T09:22:23.827003",
       "user": "whats my battery status",
-      "assistant": "Your battery is at 100% and plugged in charging."
+      "assistant": "Battery 13% (on battery)."
     },
     {
-      "time": "2026-11-30T15:56:23.221623",
-      "user": "whats my battery status?",
-      "assistant": "Your battery is at 100% and plugged in charging."
+      "time": "2026-12-03T09:42:48.322098",
+      "user": "open spotify",
+      "assistant": "'spotify' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-11-30T15:56:23.332730",
-      "user": "how is my battery",
-      "assistant": "Your battery is at 100% and plugged in charging."
-    },
-    {
-      "time": "2026-11-30T15:56:23.353799",
-      "user": "what time is it",
-      "assistant": "It is currently 03:56 PM."
-    },
-    {
-      "time": "2026-11-30T15:56:23.373571",
-      "user": "what day is today",
-      "assistant": "Today is Monday, November 30, 2026."
-    },
-    {
-      "time": "2026-11-30T15:56:35.661631",
-      "user": "Tell me my exact laptop battery level right now",
-      "assistant": "Your battery is at 100% and plugged in charging."
-    },
-    {
-      "time": "2026-11-30T22:12:50.650424",
-      "user": "whats the battery status",
-      "assistant": "Your battery is at 100% and plugged in charging."
-    },
-    {
-      "time": "2026-11-30T22:13:10.263926",
-      "user": "whats my battery status",
-      "assistant": "Your battery is at 100% on battery power."
-    },
-    {
-      "time": "2026-11-30T22:13:49.614999",
-      "user": "where is taj mahal",
-      "assistant": "Taj Mahal is located in the Indian state of Agra."
-    },
-    {
-      "time": "2026-11-30T22:27:21.152712",
-      "user": "open notepad",
-      "assistant": "Launched Notepad on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:27:22.225389",
-      "user": "close notepad",
-      "assistant": "Successfully closed Notepad (1 process instances terminated)."
-    },
-    {
-      "time": "2026-11-30T22:27:23.316510",
-      "user": "play music",
-      "assistant": "Toggled media play/pause."
-    },
-    {
-      "time": "2026-11-30T22:27:23.409219",
-      "user": "run command whoami",
-      "assistant": "Command executed with exit code 0."
-    },
-    {
-      "time": "2026-11-30T22:27:23.427467",
-      "user": "take a note remember project deadline",
-      "assistant": "I've saved that note for you: 'take a note remember project deadline'."
-    },
-    {
-      "time": "2026-11-30T22:27:23.555352",
-      "user": "whats my battery status",
-      "assistant": "Your battery is at 100% and plugged in charging."
-    },
-    {
-      "time": "2026-11-30T22:27:34.758900",
-      "user": "play believer on youtube",
-      "assistant": "Playing 'believer' on YouTube."
-    },
-    {
-      "time": "2026-11-30T22:27:34.836306",
-      "user": "search for quantum computing",
-      "assistant": "Searching Google for 'quantum computing'."
-    },
-    {
-      "time": "2026-11-30T22:31:05.011645",
-      "user": "open notepad",
-      "assistant": "Launched Notepad on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:31:38.244765",
-      "user": "open downloads",
-      "assistant": "Opened Downloads Folder for you."
-    },
-    {
-      "time": "2026-11-30T22:34:55.816668",
-      "user": "open notepad",
-      "assistant": "Launched Notepad on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:35:03.881740",
-      "user": "close notepad",
-      "assistant": "Successfully closed Notepad (2 process instances terminated)."
-    },
-    {
-      "time": "2026-11-30T22:49:05.795376",
-      "user": "open calculater",
-      "assistant": "Attempting to launch Calculater."
-    },
-    {
-      "time": "2026-11-30T22:50:02.267751",
-      "user": "open notepad",
-      "assistant": "Launched Notepad on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:56:05.255962",
-      "user": "open calculater",
-      "assistant": "Launched Calculator on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:56:07.278921",
-      "user": "open notepad",
-      "assistant": "Launched Notepad on your desktop."
-    },
-    {
-      "time": "2026-11-30T22:56:09.342817",
-      "user": "close calculater",
-      "assistant": "Successfully closed Calculator (1 process instances terminated)."
-    },
-    {
-      "time": "2026-11-30T22:56:09.377295",
-      "user": "close notepad",
-      "assistant": "Successfully closed Notepad (1 process instances terminated)."
-    },
-    {
-      "time": "2026-12-01T12:44:00.193445",
-      "user": "whats the weather",
-      "assistant": "Which city should I check weather for?"
-    },
-    {
-      "time": "2026-12-01T12:44:12.211288",
-      "user": "xhennai",
-      "assistant": "Checking the weather in Xhennai."
-    },
-    {
-      "time": "2026-12-01T12:44:38.263605",
-      "user": "Hello.",
-      "assistant": "Hello."
-    },
-    {
-      "time": "2026-12-01T21:30:38.487196",
-      "user": "unmute",
-      "assistant": "I can unmute."
-    },
-    {
-      "time": "2026-12-01T21:33:45.035619",
-      "user": "hello",
-      "assistant": "Hello!"
-    },
-    {
-      "time": "2026-12-01T21:57:59.230300",
-      "user": "hi]",
-      "assistant": "Hi."
-    },
-    {
-      "time": "2026-12-01T21:58:17.120322",
-      "user": "whats the weateher",
-      "assistant": "Which city should I check weather for?"
-    },
-    {
-      "time": "2026-12-01T21:58:53.299074",
-      "user": "chennai",
-      "assistant": "The weather in Chennai is currently sunny with high temperatures around 25°C."
-    },
-    {
-      "time": "2026-12-01T22:00:39.114526",
-      "user": "tell",
-      "assistant": "I'm here to help. What can I assist you with today?"
-    },
-    {
-      "time": "2026-12-01T22:00:59.103455",
-      "user": "tell me the weather in bangalore",
-      "assistant": "In Bengaluru, India, it's 21°C, Clear Sky, 76% humidity."
-    },
-    {
-      "time": "2026-12-01T22:01:23.678059",
-      "user": "how do i go to SNPSU",
-      "assistant": "I'm sorry, but I can't assist with that."
-    },
-    {
-      "time": "2026-12-01T22:02:00.421692",
-      "user": "i wanna go to chennai , find trains",
-      "assistant": "To find trains in Chennai, you can check the official Chennai Railway Authority website or use a search engine like Google."
-    },
-    {
-      "time": "2026-12-01T22:12:18.945884",
-      "user": "I'm going to kill you.",
-      "assistant": "No active instances of You. found running."
-    },
-    {
-      "time": "2026-12-01T22:15:54.337289",
-      "user": "Thank you.",
-      "assistant": "You're welcome! If you need any more assistance, feel free to ask."
-    },
-    {
-      "time": "2026-12-01T22:20:36.011432",
-      "user": "Thank you very much.",
-      "assistant": "You're welcome! If you have any more questions or need further assistance, feel free to ask."
-    },
-    {
-      "time": "2026-12-01T22:23:28.472799",
-      "user": "set volume to 30%",
-      "assistant": "Couldn't set exact volume on this audio device."
-    },
-    {
-      "time": "2026-12-01T22:23:44.238073",
-      "user": "Thank you very much for watching.",
-      "assistant": "You're welcome! If you need any more assistance, feel free to ask."
-    },
-    {
-      "time": "2026-12-01T22:25:30.197804",
-      "user": "close notepad",
-      "assistant": "No active instances of Notepad found running."
-    },
-    {
-      "time": "2026-12-02T21:30:05.887774",
-      "user": "hi",
-      "assistant": "Hello!"
-    },
-    {
-      "time": "2026-12-02T21:30:16.951710",
-      "user": "who are you",
-      "assistant": "I am AIRA, a voice AI system designed to assist with various tasks."
-    },
-    {
-      "time": "2026-12-02T21:30:17.204838",
-      "user": "what is my name",
+      "time": "2026-12-03T09:46:23.337461",
+      "user": "who am i",
       "assistant": "Your name is Nithin!"
     },
     {
-      "time": "2026-12-02T21:30:17.323126",
-      "user": "what time is it",
-      "assistant": "It is currently 09:30 PM."
+      "time": "2026-12-03T09:48:09.218094",
+      "user": "open spotify",
+      "assistant": "'spotify' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T21:30:24.152737",
-      "user": "what is the weather in Hyderabad",
-      "assistant": "In Hyderabad, India, it's 24°C, Partly Cloudy, 65% humidity."
+      "time": "2026-12-03T09:48:52.095722",
+      "user": "open spotify",
+      "assistant": "'spotify' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T21:30:34.382349",
-      "user": "who is the president of the United States right now?",
-      "assistant": "Here's what I found: Donald Trump is the current President of the United States."
+      "time": "2026-12-03T09:52:33.471222",
+      "user": "open spotify",
+      "assistant": "Opened Spotify."
     },
     {
-      "time": "2026-12-02T21:30:35.559598",
-      "user": "find my enhanced memory python file",
-      "assistant": "Found 5 files: verify_enhanced_memory.py, aira_memory.py, aira_memory.json."
+      "time": "2026-12-03T09:56:54.102664",
+      "user": "play heather on spotify",
+      "assistant": "Couldn't fetch live weather for play on spotify right now."
     },
     {
-      "time": "2026-12-02T21:30:40.528924",
-      "user": "what is 12 times 7",
-      "assistant": "12 times 7 is 84."
+      "time": "2026-12-03T10:19:37.380056",
+      "user": "who am i",
+      "assistant": "Your name is Shilpa!"
     },
     {
-      "time": "2026-12-02T21:42:59.839173",
-      "user": "what time is it",
-      "assistant": "It is currently 09:42 PM."
+      "time": "2026-12-03T10:40:50.525123",
+      "user": "open yt n play cat vedios",
+      "assistant": "'yt n play cat vedios' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T21:42:59.843623",
-      "user": "what is my name",
-      "assistant": "Your name is Nithin!"
+      "time": "2026-12-03T10:41:04.146465",
+      "user": "open cocomelon on youtube",
+      "assistant": "'cocomelon on youtube' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T21:43:05.552223",
-      "user": "what is the weather in Hyderabad",
-      "assistant": "In Hyderabad, India, it's 24°C, Partly Cloudy, 65% humidity."
+      "time": "2026-12-03T10:41:35.859544",
+      "user": "play starboy on youtube",
+      "assistant": "Playing 'starboy' on YouTube."
     },
     {
-      "time": "2026-12-02T21:58:03.868321",
-      "user": "hello",
-      "assistant": "Hello!"
-    },
-    {
-      "time": "2026-12-02T21:58:34.518906",
-      "user": "I'm going to show you how to do it.",
-      "assistant": "That sounds interesting!"
-    },
-    {
-      "time": "2026-12-02T22:13:20.398393",
-      "user": "what is my name",
-      "assistant": "Your name is Nithin!"
-    },
-    {
-      "time": "2026-12-02T22:13:20.473374",
-      "user": "what time is it",
-      "assistant": "It is currently 10:13 PM."
-    },
-    {
-      "time": "2026-12-02T22:13:22.128603",
-      "user": "what is the weather in Hyderabad",
-      "assistant": "In Hyderabad, India, it's 23°C, Mainly Clear, 66% humidity."
-    },
-    {
-      "time": "2026-12-02T22:13:24.701369",
-      "user": "who is the president of the United States right now?",
-      "assistant": "Here's what I found: Donald Trump is the current President of the United States."
-    },
-    {
-      "time": "2026-12-02T22:13:24.965990",
-      "user": "find my enhanced memory python file",
-      "assistant": "Found 5 files: verify_enhanced_memory.py, aira_memory.py, aira_memory_archive.jsonl."
-    },
-    {
-      "time": "2026-12-02T22:15:00.121572",
-      "user": "set volume to 65%",
-      "assistant": "Volume set to 65%."
-    },
-    {
-      "time": "2026-12-02T22:20:32.832793",
-      "user": "\"set volume to 40%\"",
-      "assistant": "Volume set to 40%."
-    },
-    {
-      "time": "2026-12-02T22:21:09.235804",
-      "user": "\"set volume to 40%\"",
-      "assistant": "Volume set to 40%."
-    },
-    {
-      "time": "2026-12-02T22:21:21.562351",
-      "user": "\"set volume to 100%\"",
+      "time": "2026-12-03T10:42:08.165198",
+      "user": "increase the volume to 100",
       "assistant": "Volume set to 100%."
     },
     {
-      "time": "2026-12-02T22:21:36.132783",
-      "user": "mute",
-      "assistant": "Volume muted (level at 100%)."
+      "time": "2026-12-03T10:42:26.769255",
+      "user": "tell me laptop ram,battery status",
+      "assistant": "RAM 48% (15.3/31.7 GB), Battery 47% (on battery)."
     },
     {
-      "time": "2026-12-02T22:21:51.596629",
+      "time": "2026-12-03T10:43:12.489706",
+      "user": "close youtube",
+      "assistant": "'youtube' is not an allowlisted application."
+    },
+    {
+      "time": "2026-12-03T10:44:54.117834",
+      "user": "close youtube",
+      "assistant": "'youtube' is not an allowlisted application."
+    },
+    {
+      "time": "2026-12-03T10:46:15.966713",
       "user": "open calculator",
       "assistant": "Opened Calculator."
     },
     {
-      "time": "2026-12-02T22:22:27.006946",
-      "user": "who is the president of the United States right now?\", \"what is the weather in Hyderabad?\"",
-      "assistant": "Couldn't fetch live weather for the United States right now right now."
+      "time": "2026-12-03T10:46:32.090480",
+      "user": "open notepad n make  ato do list",
+      "assistant": "'notepad n make  ato do list' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T22:22:45.327600",
-      "user": "what is on my display\"",
-      "assistant": "Desktop screenshot captured."
+      "time": "2026-12-03T10:46:41.701985",
+      "user": "open notepad",
+      "assistant": "Opened Notepad."
     },
     {
-      "time": "2026-12-02T22:23:04.794135",
-      "user": "remind me tomorrow to go to densist",
-      "assistant": "Reminder set for Thu Dec 03, 09:00 AM: go to densist."
+      "time": "2026-12-03T10:56:14.834820",
+      "user": "who am I what my name",
+      "assistant": "Your name is Shilpa!"
     },
     {
-      "time": "2026-12-02T22:27:06.015998",
-      "user": "In Banglades",
-      "assistant": "Bangladesh."
+      "time": "2026-12-03T10:57:00.869020",
+      "user": "open spotify for in",
+      "assistant": "'spotify for in' is not an allowlisted application, folder, or website."
     },
     {
-      "time": "2026-12-02T22:27:25.294026",
-      "user": "what is the weather in hyderabad today",
-      "assistant": "In Hyderabad, India, it's 23°C, Mainly Clear, 66% humidity."
+      "time": "2026-12-03T10:57:15.264057",
+      "user": "open spotify",
+      "assistant": "Opened Spotify."
     },
     {
-      "time": "2026-12-02T22:27:40.920135",
-      "user": "hyderabad weather",
+      "time": "2026-12-03T12:11:24.664249",
+      "user": "open notedpad",
+      "assistant": "Opened Notepad."
+    },
+    {
+      "time": "2026-12-03T12:17:24.130201",
+      "user": "open youtube and play starboy",
+      "assistant": "Playing 'starboy' on YouTube."
+    },
+    {
+      "time": "2026-12-03T12:25:31.807585",
+      "user": "who is the prime minister of india",
+      "assistant": "Here's what I found: Narendra Modi is the current Prime Minister of India."
+    },
+    {
+      "time": "2026-12-03T12:26:24.383832",
+      "user": "what is 1234567+768549",
+      "assistant": "Here's what I found: 1234567 + 768549 = 2003116"
+    },
+    {
+      "time": "2026-12-03T12:38:51.169817",
+      "user": "open file module3 reinforcement learning",
+      "assistant": "Found 5 files: Module_3_Reinforcement_Learning-1.pdf, LeetCode - The World's Leading Online Programming Learning Platform (shilpa).lnk, aira_memory.json."
+    },
+    {
+      "time": "2026-12-03T12:39:39.380662",
+      "user": "open the first pdf",
+      "assistant": "'the first pdf' is not an allowlisted application, folder, or website."
+    },
+    {
+      "time": "2026-12-03T12:41:38.961534",
+      "user": "send an email to shilpaofficial678@gmail.com asking for leave",
+      "assistant": "Draft to To, subject 'Quick follow-up': \"Hi To,\n\nQuick follow-up.\n\nBest,\nShilpa\" Send it, or revise?"
+    },
+    {
+      "time": "2026-12-03T12:41:54.610537",
+      "user": "make it warmer",
+      "assistant": "Revised (v2): \"Hi Shilpa,\n\nI hope this message finds you well.\n\nI wanted to follow up on our previous discussion.\n\nBest,\n[Your Name]\" Send it, or change anything else?"
+    },
+    {
+      "time": "2026-12-03T12:42:08.570004",
+      "user": "make it more formal",
+      "assistant": "Revised (v3): \"Subject: Follow-Up on Previous Discussion\n\nDear Shilpa,\n\nI hope this message finds you well.\n\nI wanted to follow up on the discussion we had earlier.\n\nBest,\n[Your Name]\" Send it, or change anything else?"
+    },
+    {
+      "time": "2026-12-03T12:42:14.264563",
+      "user": "send it",
+      "assistant": "Opened a draft to to in your mail app. Finish sending there; AIRA cannot verify delivery."
+    },
+    {
+      "time": "2026-12-03T12:59:40.908543",
+      "user": "Explain why rainbows form in one sentence.",
+      "assistant": "Rainbows are caused by the dispersion of light as it passes through water droplets in the atmosphere. When sunlight hits water droplets, it scatters and disperses into different colors. The colors of the rainbow are the same as the colors of the original sunlight, but they are refracted and bent as they pass through the water droplets. The colors of the rainbow are the same as the colors of the original sunlight, but they are refracted and bent as they pass through the water droplets."
+    },
+    {
+      "time": "2026-12-03T13:48:22.655734",
+      "user": "send a email to shilpaofficial678@gmail.com",
+      "assistant": "What should the email say?"
+    },
+    {
+      "time": "2026-12-03T13:48:54.873546",
+      "user": "requesting fo leave",
+      "assistant": "Draft to Shilpaofficial678, subject 'Requesting fo leave': \"Hi Shilpaofficial678,\n\nRequesting fo leave.\n\nBest,\nShilpa\" Review it, then confirm sending or revise."
+    },
+    {
+      "time": "2026-12-03T13:49:25.450469",
+      "user": "send it",
+      "assistant": "Gmail is open with the prepared draft. Click Send in Gmail; AIRA cannot verify delivery without Google account access."
+    },
+    {
+      "time": "2026-12-03T14:25:26.255398",
+      "user": "open calender",
+      "assistant": "Opened Calendar."
+    },
+    {
+      "time": "2026-12-03T14:25:40.998145",
+      "user": "open calender",
+      "assistant": "Opened Calendar."
+    },
+    {
+      "time": "2026-12-03T14:29:50.816780",
+      "user": "hi",
+      "assistant": "Hello!"
+    },
+    {
+      "time": "2026-12-03T14:35:04.737690",
+      "user": "i love you",
+      "assistant": "That's great to hear!"
+    },
+    {
+      "time": "2026-12-03T14:36:23.768489",
+      "user": "hi,whats your name",
+      "assistant": "My name is AIRA."
+    },
+    {
+      "time": "2026-12-03T14:38:16.474510",
+      "user": "tell me who is the pm of india",
+      "assistant": "Here's what I found: Narendra Modi is the current Prime Minister of India."
+    },
+    {
+      "time": "2026-12-03T14:40:04.817549",
+      "user": "set a reminder that i need to go exactly 1 minute from now",
+      "assistant": "When should I remind you?"
+    },
+    {
+      "time": "2026-12-03T14:40:32.500074",
+      "user": "in exactly one minute",
+      "assistant": "I'm sorry, but I can't assist with that."
+    },
+    {
+      "time": "2026-12-03T14:40:40.658050",
+      "user": "set a reminder",
+      "assistant": "What should I remind you about, and when?"
+    },
+    {
+      "time": "2026-12-03T14:40:52.470415",
+      "user": "remind me to go in exactly one minute",
+      "assistant": "When should I remind you?"
+    },
+    {
+      "time": "2026-12-03T14:41:10.145989",
+      "user": "in one minute",
+      "assistant": "I'm sorry, but I can't assist with that."
+    },
+    {
+      "time": "2026-12-03T14:42:46.455988",
+      "user": "open file named module 3 reinforcement learning",
+      "assistant": "Found 5 files: Module_3_Reinforcement_Learning-1.pdf, module.html, module.html."
+    },
+    {
+      "time": "2026-12-03T14:43:39.759508",
+      "user": "delete module.dart",
+      "assistant": "I'm sorry, but I can't assist with that."
+    },
+    {
+      "time": "2026-12-03T14:44:08.130406",
+      "user": "take note that i have to bring milk",
+      "assistant": "Save note 'i have to bring milk'? Reply yes to save or no to cancel."
+    },
+    {
+      "time": "2026-12-03T14:44:12.299890",
+      "user": "yes",
+      "assistant": "Saved note in 2026-12-03_144412_i-have-to-bring-milk.md."
+    },
+    {
+      "time": "2026-12-03T14:44:41.529689",
+      "user": "add to to journal todays weather is nice",
       "assistant": "Which city should I check weather for?"
     },
     {
-      "time": "2026-12-02T22:28:42.522224",
-      "user": "how is the weather in Bangalore",
-      "assistant": "In Bengaluru, India, it's 21°C, Overcast, 91% humidity."
+      "time": "2026-12-03T14:44:55.284602",
+      "user": "banglore",
+      "assistant": "In Bengaluru, India, it's 28°C, Clear Sky, 46% humidity."
     },
     {
-      "time": "2026-12-02T22:29:19.097960",
-      "user": "I'm going to go ahead and get started.",
-      "assistant": "Got it. Let's get started with your AI companion, AIRA."
+      "time": "2026-12-03T14:45:20.998978",
+      "user": "whats the time an dweather?",
+      "assistant": "In Armilla, Spain, it's 8°C, Sunny, 77% humidity."
     },
     {
-      "time": "2026-12-02T22:30:30.253748",
-      "user": "I'll see you in the next video.",
-      "assistant": "I'm ready. Let's get started with your AI companion, AIRA."
+      "time": "2026-12-03T14:50:43.442876",
+      "user": "open notepad",
+      "assistant": "Opened Notepad."
+    },
+    {
+      "time": "2026-12-03T14:56:38.410689",
+      "user": "playstarboy on youtube",
+      "assistant": "Playing 'starboy' on YouTube."
+    },
+    {
+      "time": "2026-12-03T15:02:54.695060",
+      "user": "play the song\"heather\"on spotify",
+      "assistant": "Connect Spotify from the Planner before asking me to play music."
+    },
+    {
+      "time": "2026-12-03T15:03:24.689683",
+      "user": "open spotify",
+      "assistant": "Opened Spotify."
+    },
+    {
+      "time": "2026-12-03T15:08:47.930253",
+      "user": "HEY AIRA",
+      "assistant": "Hey there, Shilpa! Enjoy your day."
+    },
+    {
+      "time": "2026-12-03T15:09:03.932494",
+      "user": "WHO AM I",
+      "assistant": "Your name is Shilpa!"
+    },
+    {
+      "time": "2026-12-03T15:10:43.640360",
+      "user": "WHAT DO I DO",
+      "assistant": "You're welcome! What can I help you with today?"
+    },
+    {
+      "time": "2026-12-03T15:16:08.621207",
+      "user": "What is 2 plus 2?",
+      "assistant": "2 plus 2 is 4."
+    },
+    {
+      "time": "2026-12-03T15:21:44.722968",
+      "user": "HELLO",
+      "assistant": "Hello!"
+    },
+    {
+      "time": "2026-12-03T15:23:01.546102",
+      "user": "HI CAN I KNOW HOW TO GIVE PRESENTATIONS ATTRACTIVELY GIVE ME INPUTS",
+      "assistant": "Here are some tips for making your presentations more visually appealing and engaging:\n\n1. Use bright colors: Choose colors that stand out and make your presentation stand out."
+    },
+    {
+      "time": "2026-12-03T15:27:48.670810",
+      "user": "OPEN gmail n send an email to shilpaofficial678@gmail.com asking permisiion for leave",
+      "assistant": "Draft to Shilpaofficial678, subject 'Quick follow-up': \"Hi Shilpaofficial678,\n\nQuick follow-up.\n\nBest,\nShilpa\" Review it, then confirm sending or revise."
+    },
+    {
+      "time": "2026-12-03T15:28:02.995630",
+      "user": "make it more formal",
+      "assistant": "Revised (v2): \"Dear Shilpaofficial678,\n\nPlease note: Quick follow-up.\n\nSincerely,\nShilpa\" Send it, or change anything else?"
+    },
+    {
+      "time": "2026-12-03T15:28:58.158206",
+      "user": "send it",
+      "assistant": "Gmail is open with the prepared draft. Click Send in Gmail; AIRA cannot verify delivery without Google account access."
+    },
+    {
+      "time": "2026-12-03T15:30:41.505074",
+      "user": "What is 2 plus 2?",
+      "assistant": "2 plus 2 is 4."
+    },
+    {
+      "time": "2026-12-03T15:31:27.078414",
+      "user": "What time is it?",
+      "assistant": "It is currently 03:31 PM."
+    },
+    {
+      "time": "2026-12-03T15:32:17.725578",
+      "user": "What time is it?",
+      "assistant": "It is currently 03:32 PM."
+    },
+    {
+      "time": "2026-12-03T15:38:35.904056",
+      "user": "hello",
+      "assistant": "Hello Shilpa!"
+    },
+    {
+      "time": "2026-12-03T15:39:46.235615",
+      "user": "hi whats your and my name",
+      "assistant": "My name is AIRA. Your name is Shilpa."
+    },
+    {
+      "time": "2026-12-03T15:42:59.797602",
+      "user": "whats on my display",
+      "assistant": "Desktop screenshot captured."
+    },
+    {
+      "time": "2026-12-03T15:43:37.206847",
+      "user": "can you se other tabs",
+      "assistant": "I'm currently on this screen. If you want to see other tabs, you can try closing this window and reopening it."
+    },
+    {
+      "time": "2026-12-03T15:45:00.751719",
+      "user": "increase the volume",
+      "assistant": "Volume increased to 27%."
+    },
+    {
+      "time": "2026-12-03T15:49:14.136700",
+      "user": "hi ,what is you rname andwho am i ?",
+      "assistant": "Your name is Shilpa!"
+    },
+    {
+      "time": "2026-12-03T15:50:01.385395",
+      "user": "hi",
+      "assistant": "Hello!"
+    },
+    {
+      "time": "2026-12-03T16:10:37.667464",
+      "user": "hello",
+      "assistant": "Hello!"
+    },
+    {
+      "time": "2026-12-03T16:11:29.353962",
+      "user": "tell me your name and my name",
+      "assistant": "My name is AIRA. Your name is Shilpa."
+    },
+    {
+      "time": "2026-12-03T16:12:08.949825",
+      "user": "Hello.",
+      "assistant": "Hello!"
+    },
+    {
+      "time": "2026-12-03T16:12:39.476881",
+      "user": "you can say play some",
+      "assistant": "I can play some music. What kind of music would you like to listen to?"
+    },
+    {
+      "time": "2026-12-03T16:12:39.833402",
+      "user": "play starboy on youtuBE",
+      "assistant": "Playing 'starboy' on YouTube."
+    },
+    {
+      "time": "2026-12-03T16:13:28.126276",
+      "user": "hello turn down the volume",
+      "assistant": "Volume decreased to 90%."
     }
   ]
 }
